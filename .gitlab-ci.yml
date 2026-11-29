@@ -1,5 +1,6 @@
 stages:
   - test
+  - fingerprint
 
 test:
   stage: test
@@ -21,6 +22,27 @@ test:
   before_script:
     - mkdir -p .go
   script:
-    - go mod tidy -v
-    - go test -v
-    - go build -v
+    - go test ./... -v
+
+fingerprint:
+  stage: fingerprint
+  image: golang:latest
+  cache:
+    key: go-cache-${CI_PROJECT_PATH_SLUG}
+    paths:
+      - .go
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "push"
+  before_script:
+    - mkdir -p .go
+  script:
+    - REPOSITORY="$PWD"
+    - WORK_DIR="$(mktemp -d)"
+    - WORK_DIR="$WORK_DIR/tlsfinger"
+    - git clone --depth 1 https://gitlab.com/go-extension/tlsfinger.git "$WORK_DIR"
+    - cd "$WORK_DIR"
+    - go mod edit -replace "gitlab.com/go-extension/tls=$REPOSITORY"
+    - go test ./... -v
