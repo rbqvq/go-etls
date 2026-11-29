@@ -1604,7 +1604,15 @@ func (c *Config) certificateCompressionPreferences() []CertificateCompressionAlg
 	}
 
 	if len(c.CertificateCompressionPreferences) > 0 {
-		return c.CertificateCompressionPreferences
+		algs := slices.Clone(c.CertificateCompressionPreferences)
+		for i, alg := range algs {
+			if !IsGREASE(alg) {
+				continue
+			}
+
+			algs[i] = CertificateCompressionAlgorithm(c.GREASE())
+		}
+		return algs
 	}
 
 	return supportedCertificateCompressionAlgorithms()
@@ -1612,7 +1620,15 @@ func (c *Config) certificateCompressionPreferences() []CertificateCompressionAlg
 
 func (c *Config) signatureAlgorithmsPreferences(minVers, maxVers uint16) []SignatureScheme {
 	if len(c.SignatureAlgorithmsPreferences) > 0 {
-		return slices.Clone(c.SignatureAlgorithmsPreferences)
+		sigAlgs := slices.Clone(c.SignatureAlgorithmsPreferences)
+		for i, sigAlg := range sigAlgs {
+			if !IsGREASE(sigAlg) {
+				continue
+			}
+
+			sigAlgs[i] = SignatureScheme(c.GREASE())
+		}
+		return sigAlgs
 	}
 
 	return supportedSignatureAlgorithms(minVers, maxVers)
@@ -1620,7 +1636,15 @@ func (c *Config) signatureAlgorithmsPreferences(minVers, maxVers uint16) []Signa
 
 func (c *Config) signatureAlgorithmsCertPreferences(minVers, maxVers uint16) []SignatureScheme {
 	if len(c.SignatureAlgorithmsPreferences) > 0 {
-		return slices.Clone(c.SignatureAlgorithmsPreferences)
+		sigAlgs := slices.Clone(c.SignatureAlgorithmsPreferences)
+		for i, sigAlg := range sigAlgs {
+			if !IsGREASE(sigAlg) {
+				continue
+			}
+
+			sigAlgs[i] = SignatureScheme(c.GREASE())
+		}
+		return sigAlgs
 	}
 
 	return supportedSignatureAlgorithmsCert(minVers, maxVers)
@@ -1632,7 +1656,15 @@ func (c *Config) delegatedCredentialPreferences() []SignatureScheme {
 	}
 
 	if len(c.DelegatedCredentialPreferences) > 0 {
-		return slices.Clone(c.DelegatedCredentialPreferences)
+		sigAlgs := slices.Clone(c.DelegatedCredentialPreferences)
+		for i, sigAlg := range sigAlgs {
+			if !IsGREASE(sigAlg) {
+				continue
+			}
+
+			sigAlgs[i] = SignatureScheme(c.GREASE())
+		}
+		return sigAlgs
 	}
 
 	return supportedSignatureAlgorithmsDC()
@@ -2164,6 +2196,10 @@ func supportedCertificateCompressionAlgorithms() []CertificateCompressionAlgorit
 }
 
 func isSupportedCertificateCompressionAlgorithms(algorithm CertificateCompressionAlgorithm, supportedAlgorithms []CertificateCompressionAlgorithm) bool {
+	if IsGREASE(algorithm) {
+		return false
+	}
+
 	return slices.Contains(supportedAlgorithms, algorithm)
 }
 
@@ -2250,6 +2286,10 @@ func supportedSignatureAlgorithmsCert(minVers, maxVers uint16) []SignatureScheme
 }
 
 func isSupportedSignatureAlgorithm(sigAlg SignatureScheme, supportedSignatureAlgorithms []SignatureScheme) bool {
+	if IsGREASE(sigAlg) {
+		return false
+	}
+
 	return slices.Contains(supportedSignatureAlgorithms, sigAlg)
 }
 

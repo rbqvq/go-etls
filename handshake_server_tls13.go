@@ -334,6 +334,10 @@ func (hs *serverHandshakeStateTLS13) processClientHello() error {
 	}
 
 	for _, algorithm := range c.config.certificateCompressionPreferences() {
+		if IsGREASE(algorithm) {
+			continue
+		}
+
 		if slices.Contains(hs.clientHello.supportedCertificateCompressionAlgorithms, algorithm) {
 			hs.certificateCompressionAlgorithm = algorithm
 			break

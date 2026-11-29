@@ -1146,6 +1146,10 @@ func (hs *clientHandshakeStateTLS13) sendClientCertificate() error {
 
 	var certificateCompressionAlgorithm CertificateCompressionAlgorithm
 	for _, algorithm := range c.config.certificateCompressionPreferences() {
+		if IsGREASE(algorithm) {
+			continue
+		}
+
 		if slices.Contains(hs.certReq.supportedCertificateCompressionAlgorithms, algorithm) {
 			certificateCompressionAlgorithm = algorithm
 			break
