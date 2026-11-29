@@ -11,8 +11,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
+	"github.com/molecule-man/go-brrr"
 )
 
 func (m *certificateMsgTLS13) compress(algorithm CertificateCompressionAlgorithm) (*compressedCertificateMsg, error) {
@@ -21,18 +21,33 @@ func (m *certificateMsgTLS13) compress(algorithm CertificateCompressionAlgorithm
 	var compresser io.WriteCloser
 	switch algorithm {
 	case Brotli:
-		compresser = brotli.NewWriter(compressed)
+		w, err := brrr.NewWriter(compressed, 6)
+		if err != nil {
+			return nil, fmt.Errorf("tls: failed to create brotli writer: %w", err)
+		}
+		compresser = w
+
 	case Zlib:
-		compresser, _ = zlib.NewWriterLevel(compressed, zlib.DefaultCompression)
+		w, err := zlib.NewWriterLevel(compressed, zlib.DefaultCompression)
+		if err != nil {
+			return nil, fmt.Errorf("tls: failed to create zlib writer: %w", err)
+		}
+		compresser = w
+
 	case Zstd:
-		compresser, _ = zstd.NewWriter(compressed)
+		w, err := zstd.NewWriter(compressed)
+		if err != nil {
+			return nil, fmt.Errorf("tls: failed to create zstd writer: %w", err)
+		}
+		compresser = w
+
 	default:
 		return nil, errors.New("tls: CertificateCompressionPreferences includes unsupported compression algorithm")
 	}
 
 	certMsg, err := m.marshal()
 	if err != nil {
-		return nil, err
+		goto err
 	}
 	certMsg = certMsg[4:]
 
@@ -44,6 +59,10 @@ func (m *certificateMsgTLS13) compress(algorithm CertificateCompressionAlgorithm
 		uncompressedLength:           uint32(len(certMsg)),
 		compressedCertificateMessage: compressed.Bytes(),
 	}, nil
+
+err:
+	compresser.Close()
+	return nil, err
 }
 
 func (m *compressedCertificateMsg) decompress() (*certificateMsgTLS13, error) {
@@ -56,7 +75,9 @@ func (m *compressedCertificateMsg) decompress() (*certificateMsgTLS13, error) {
 	var decompressed io.Reader
 	switch m.algorithm {
 	case Brotli:
-		decompressed = brotli.NewReader(compressed)
+		rc := brrr.NewReader(compressed)
+		defer rc.Close()
+		decompressed = rc
 
 	case Zlib:
 		rc, err := zlib.NewReader(compressed)
