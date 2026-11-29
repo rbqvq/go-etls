@@ -9,6 +9,7 @@ import (
 	"crypto/hpke"
 	"fmt"
 	"io"
+	"slices"
 
 	"gitlab.com/go-extension/rand"
 )
@@ -25,6 +26,19 @@ type ECHDummyConfig struct {
 	ConfigIds    []uint8
 	CipherSuites []ECHCipher
 	InnerLens    []uint16
+}
+
+func (config *ECHDummyConfig) Clone() *ECHDummyConfig {
+	if config == nil {
+		return nil
+	}
+
+	return &ECHDummyConfig{
+		Disabled:     config.Disabled,
+		ConfigIds:    slices.Clone(config.ConfigIds),
+		CipherSuites: slices.Clone(config.CipherSuites),
+		InnerLens:    slices.Clone(config.InnerLens),
+	}
 }
 
 func (config *ECHDummyConfig) pickConfigId() uint8 {

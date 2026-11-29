@@ -34,6 +34,21 @@ type ECHConfig struct {
 	CompressedExtensions []Extension
 }
 
+func (config *ECHConfig) Clone() *ECHConfig {
+	if config == nil {
+		return nil
+	}
+
+	return &ECHConfig{
+		Disabled:             config.Disabled,
+		Dummy:                config.Dummy.Clone(),
+		KeepCipherSuites:     config.KeepCipherSuites,
+		InnerExtensions:      slices.Clone(config.InnerExtensions),
+		OuterExtensions:      slices.Clone(config.OuterExtensions),
+		CompressedExtensions: slices.Clone(config.CompressedExtensions),
+	}
+}
+
 func (config *ECHConfig) innerExtensions() []Extension {
 	if config.InnerExtensions != nil {
 		return config.InnerExtensions

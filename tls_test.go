@@ -909,7 +909,7 @@ func TestCloneNonFuncFields(t *testing.T) {
 		case "Defaults":
 			f.Set(reflect.ValueOf(Defaults{AllSupportedExtensions: true}))
 		case "Behavior":
-			f.Set(reflect.ValueOf(&Behavior{MaxUselessRecords: 2}))
+			// Behavior is a pointer, we deep copied it, so we don't need to set it here.
 		case "Rand":
 			f.Set(reflect.ValueOf(io.Reader(os.Stdin)))
 		case "Time", "GetCertificate", "GetConfigForClient", "VerifyPeerCertificate", "VerifyConnection", "GetClientCertificate", "WrapSession", "UnwrapSession", "EncryptedClientHelloRejectionVerify", "GetEncryptedClientHelloKeys", "GetProtoSetting", "ClientHelloPadding":
@@ -962,11 +962,7 @@ func TestCloneNonFuncFields(t *testing.T) {
 		case "Renegotiation":
 			f.Set(reflect.ValueOf(RenegotiateOnceAsClient))
 		case "EncryptedClientHelloConfig":
-			f.Set(reflect.ValueOf(&ECHConfig{
-				Dummy: &ECHDummyConfig{
-					ConfigIds: []uint8{1},
-				},
-			}))
+			// EncryptedClientHelloConfig is a pointer, we deep copied it, so we don't need to set it here.
 		case "EncryptedClientHelloConfigList":
 			f.Set(reflect.ValueOf([]byte{'x'}))
 		case "EncryptedClientHelloKeys":
@@ -2271,7 +2267,7 @@ func TestHandshakeMLKEM(t *testing.T) {
 			serverConfig: func(config *Config) {
 				config.CurvePreferences = []CurveID{MLKEM1024}
 			},
-			expectClient: append(defaultWithPQ, MLKEM1024),
+			expectClient:   append(defaultWithPQ, MLKEM1024),
 			expectSelected: MLKEM1024,
 			expectHRR:      true,
 		},

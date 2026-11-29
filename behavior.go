@@ -42,6 +42,21 @@ type Behavior struct {
 	SendTicketOnCompleted bool
 }
 
+func (b *Behavior) Clone() *Behavior {
+	if b == nil {
+		return nil
+	}
+
+	return &Behavior{
+		Transport:                b.Transport,
+		MaxUselessRecords:        b.MaxUselessRecords,
+		CheckUselessRecordsCount: b.CheckUselessRecordsCount,
+		Alert:                    b.Alert,
+		ChangeCipherSpec:         b.ChangeCipherSpec,
+		SendTicketOnCompleted:    b.SendTicketOnCompleted,
+	}
+}
+
 // A ChangeCipherSpecBehavior structure is used to configure a TLS client or server behavior
 // when received a ChangeCipherSpec.
 type ChangeCipherSpecBehavior struct {

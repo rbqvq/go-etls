@@ -1238,7 +1238,7 @@ func (c *Config) Clone() *Config {
 	defer c.mutex.RUnlock()
 	return &Config{
 		Defaults:                            c.Defaults,
-		Behavior:                            c.Behavior,
+		Behavior:                            c.Behavior.Clone(),
 		Rand:                                c.Rand,
 		Time:                                c.Time,
 		Certificates:                        c.Certificates,
@@ -1287,7 +1287,7 @@ func (c *Config) Clone() *Config {
 		Extensions:                          c.Extensions,
 		KeyLogWriter:                        c.KeyLogWriter,
 		KernelOptions:                       c.KernelOptions,
-		EncryptedClientHelloConfig:          c.EncryptedClientHelloConfig,
+		EncryptedClientHelloConfig:          c.EncryptedClientHelloConfig.Clone(),
 		EncryptedClientHelloConfigList:      c.EncryptedClientHelloConfigList,
 		EncryptedClientHelloRejectionVerify: c.EncryptedClientHelloRejectionVerify,
 		EncryptedClientHelloKeys:            c.EncryptedClientHelloKeys,
