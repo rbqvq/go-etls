@@ -6,7 +6,7 @@ This repository is an extension of the golang standard library [crypto/tls](http
 
 - AES CCM cipher
 - ARIA cipher
-- CEMALLIA cipher
+- CAMELLIA cipher
 - SM4 cipher, CurveSM2
 - Kernel TLS (KTLS)
 - Encrypt-then-MAC (RFC 7366)

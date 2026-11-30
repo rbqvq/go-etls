@@ -39,10 +39,10 @@ const (
 
 // tls_get_record
 type kernelGetRecord struct {
-	RecordType    uint8  // uint8_t  tls_type;
-	VersionMajor  uint8  // uint8_t  tls_vmajor;
-	VersionMinjor uint8  // uint8_t  tls_vminor;
-	Length        uint16 // uint16_t tls_length;
+	RecordType   uint8  // uint8_t  tls_type;
+	VersionMajor uint8  // uint8_t  tls_vmajor;
+	VersionMinor uint8  // uint8_t  tls_vminor;
+	Length       uint16 // uint16_t tls_length;
 }
 
 var (
