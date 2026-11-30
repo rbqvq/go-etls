@@ -259,14 +259,7 @@ func (hs *serverHandshakeState) processClientHello() error {
 	hs.hello.vers = c.vers
 	hs.hello.extensions = hs.extensions
 
-	foundCompression := false
-	// We only support null compression, so check that the client offered it.
-	for _, compression := range hs.clientHello.compressionMethods {
-		if compression == compressionNone {
-			foundCompression = true
-			break
-		}
-	}
+	foundCompression := slices.Contains(hs.clientHello.compressionMethods, compressionNone)
 
 	if !foundCompression {
 		c.sendAlert(alertIllegalParameter)
@@ -564,14 +557,7 @@ func (hs *serverHandshakeState) checkForResumption() error {
 		return nil
 	}
 
-	cipherSuiteOk := false
-	// Check that the client is still offering the ciphersuite in the session.
-	for _, id := range hs.clientHello.cipherSuites {
-		if id == sessionState.cipherSuite {
-			cipherSuiteOk = true
-			break
-		}
-	}
+	cipherSuiteOk := slices.Contains(hs.clientHello.cipherSuites, sessionState.cipherSuite)
 	if !cipherSuiteOk {
 		return nil
 	}

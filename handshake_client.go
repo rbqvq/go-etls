@@ -1207,10 +1207,8 @@ func checkALPN(clientProtos []string, serverProto string, quic bool) error {
 	if len(clientProtos) == 0 {
 		return errors.New("tls: server advertised unrequested ALPN extension")
 	}
-	for _, proto := range clientProtos {
-		if proto == serverProto {
-			return nil
-		}
+	if slices.Contains(clientProtos, serverProto) {
+		return nil
 	}
 	return errors.New("tls: server selected unadvertised ALPN protocol")
 }

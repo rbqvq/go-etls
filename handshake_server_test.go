@@ -2113,8 +2113,7 @@ func TestHandshakeContextHierarchy(t *testing.T) {
 	clientErr := make(chan error, 1)
 	clientConfig := testConfigClient.Clone()
 	serverConfig := testConfigServer.Clone()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	key := struct{}{}
 	ctx = context.WithValue(ctx, key, true)
 	go func() {

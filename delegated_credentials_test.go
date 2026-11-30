@@ -401,10 +401,7 @@ func testConnWithDC(t *testing.T, clientMsg, serverMsg string, clientConfig, ser
 		return false, serverErr
 	}
 
-	bufLen := len(clientMsg)
-	if len(serverMsg) > len(clientMsg) {
-		bufLen = len(serverMsg)
-	}
+	bufLen := max(len(serverMsg), len(clientMsg))
 	buf := make([]byte, bufLen)
 
 	client.Write([]byte(clientMsg))

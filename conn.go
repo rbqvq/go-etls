@@ -17,6 +17,7 @@ import (
 	"hash"
 	"io"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -342,13 +343,11 @@ func extractPadding(payload []byte) (toRemove int, good byte) {
 	good = byte(int32(^t) >> 31)
 
 	// The maximum possible padding length plus the actual length field
-	toCheck := 256
-	// The length of the padded data is public, so we can use an if here
-	if toCheck > len(payload) {
-		toCheck = len(payload)
-	}
+	toCheck := min(
+		// The length of the padded data is public, so we can use an if here
+		256, len(payload))
 
-	for i := 0; i < toCheck; i++ {
+	for i := range toCheck {
 		t := uint(paddingLen) - uint(i)
 		// if i <= paddingLen then the MSB of t is zero
 		mask := byte(int32(^t) >> 31)
@@ -509,9 +508,9 @@ func (hc *halfConn) decrypt(record []byte) ([]byte, recordType, error) {
 				return nil, 0, alertUnexpectedMessage
 			}
 			// Remove padding and find the ContentType scanning from the end.
-			for i := len(plaintext) - 1; i >= 0; i-- {
-				if plaintext[i] != 0 {
-					typ = recordType(plaintext[i])
+			for i, p := range slices.Backward(plaintext) {
+				if p != 0 {
+					typ = recordType(p)
 					plaintext = plaintext[:i]
 					break
 				}
@@ -1262,10 +1261,7 @@ func (c *Conn) maxPayloadSizeForWrite(typ recordType) int {
 		return maxPlaintext // avoid overflow in multiply below
 	}
 
-	n := payloadBytes * int(pkt+1)
-	if n > maxPlaintext {
-		n = maxPlaintext
-	}
+	n := min(payloadBytes*int(pkt+1), maxPlaintext)
 	return n
 }
 

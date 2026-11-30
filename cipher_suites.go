@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"hash"
 	"runtime"
+	"slices"
 
 	"golang.org/x/sys/cpu"
 
@@ -259,10 +260,8 @@ func selectCipherSuite(ids, supportedIDs []uint16, ok func(*cipherSuite) bool) *
 			continue
 		}
 
-		for _, suppID := range supportedIDs {
-			if id == suppID {
-				return candidate
-			}
+		if slices.Contains(supportedIDs, id) {
+			return candidate
 		}
 	}
 	return nil
