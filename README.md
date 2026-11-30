@@ -2,7 +2,13 @@
 
 This repository is an extension of the golang standard library [crypto/tls](https://pkg.go.dev/crypto/tls)
 
-# Features
+## Install
+
+```shell
+go get gitlab.com/go-extension/tls
+```
+
+## Features
 
 - AES CCM cipher
 - ARIA cipher
@@ -20,7 +26,7 @@ This repository is an extension of the golang standard library [crypto/tls](http
 - Custom extension
 - Custom fingerprint via [tlsfinger](https://gitlab.com/go-extension/tlsfinger)
 
-# Credits
+## Credits
 
 - [uTLS](https://github.com/refraction-networking/utls)
 - [Cloudflare tls-tris](https://github.com/cloudflare/tls-tris)
