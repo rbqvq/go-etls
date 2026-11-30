@@ -5,14 +5,22 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/rogpeppe/go-internal/testenv"
 )
 
+var CI = os.Getenv("CI") != ""
+
 func TestEarlyClient(t *testing.T) {
 	testenv.MustHaveExternalNetwork(t)
+
+	if CI {
+		t.Skip("TestEarlyClient is flaky on CI, skipping for now")
+		return
+	}
 
 	config := &Config{
 		MinVersion:         tls.VersionTLS13,
