@@ -109,6 +109,7 @@ func init() {
 	switch {
 	case kernelVersion.GTE(semver.Version{Major: 6, Minor: 19}):
 		kernel.TLS_TX_MAX_PAYLOAD = true
+		fallthrough
 	case kernelVersion.GTE(semver.Version{Major: 6, Minor: 14}):
 		kernel.TLS_Version13_KeyUpdate = true
 		fallthrough
