@@ -331,7 +331,7 @@ func (q *QUICConn) SendSessionTicket(opts QUICSessionTicketOptions) error {
 	if c.config.SessionTicketsDisabled {
 		return nil
 	}
-	if c.handshakeState.Load() != handshakeCompleted {
+	if !c.isHandshakeComplete.Load() {
 		return quicError(errors.New("tls: SendSessionTicket called before handshake completed"))
 	}
 	if c.isClient {

@@ -510,6 +510,7 @@ func (*SessionState) Generate(rand *rand.Rand, size int) reflect.Value {
 	if isTLS13 {
 		s.ageAdd = uint32(rand.Int63() & math.MaxUint32)
 		s.maxEarlyData = rand.Uint32()
+		s.EarlyData = s.maxEarlyData > 0
 		s.alpnClientSetting = randomBytes(rand.Intn(1000), rand)
 		s.alpnServerSetting = randomBytes(rand.Intn(1000), rand)
 	} else {

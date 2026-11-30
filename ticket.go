@@ -73,6 +73,11 @@ type SessionState struct {
 	// with an id and version prefix).
 	Extra [][]byte
 
+	// EarlyData indicates whether the ticket can be used for 0-RTT in a QUIC
+	// connection. The application may set this to false if it is true to
+	// decline to offer 0-RTT even if supported.
+	EarlyData bool
+
 	version     uint16
 	isClient    bool
 	cipherSuite uint16
@@ -161,7 +166,11 @@ func (s *SessionState) Bytes() ([]byte, error) {
 	})
 	if s.version >= VersionTLS13 {
 		b.AddUint32(s.ageAdd)
-		b.AddUint32(s.maxEarlyData)
+		if s.EarlyData {
+			b.AddUint32(s.maxEarlyData)
+		} else {
+			b.AddUint32(0)
+		}
 		b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
 			if s.verifiedDC != nil {
 				delegatedCredential, err := s.verifiedDC.marshal()
@@ -284,6 +293,7 @@ func ParseSessionState(data []byte) (*SessionState, error) {
 		if !s.ReadUint32(&ss.ageAdd) || !s.ReadUint32(&ss.maxEarlyData) {
 			return nil, errors.New("tls: invalid session encoding")
 		}
+		ss.EarlyData = ss.maxEarlyData > 0
 		var delegatedCredential []byte
 		if !readUint16LengthPrefixed(&s, &delegatedCredential) {
 			return nil, errors.New("tls: invalid session encoding")

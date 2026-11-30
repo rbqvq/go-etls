@@ -24,7 +24,7 @@ func (c *Conn) resetupTX() (resetup, error) {
 	return nopResetup, nil
 }
 
-func (c *Conn) readKernelRecord(handshakeState uint32) (typ recordType, data []byte, err error) {
+func (c *Conn) readKernelRecord() (typ recordType, data []byte, err error) {
 	panic("not implement")
 }
 

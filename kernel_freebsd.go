@@ -198,12 +198,7 @@ func (c *Conn) resetupTX() (resetup, error) {
 	return nil, errors.New("tls: internal error: kernel does not support rekey")
 }
 
-func (c *Conn) readKernelRecord(handshakeState uint32) (recordType, []byte, error) {
-	if handshakeState != handshakeCompleted {
-		c.sendAlertLocked(alertInternalError)
-		return 0, nil, c.in.setErrorLocked(errors.New("tls: internal error: set kernelCipher before handshake completed"))
-	}
-
+func (c *Conn) readKernelRecord() (recordType, []byte, error) {
 	if c.rawInput.Len() < maxPlaintext {
 		c.rawInput.Grow(maxPlaintext - c.rawInput.Len())
 	}

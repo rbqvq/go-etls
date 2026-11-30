@@ -33,7 +33,10 @@ type Conn struct {
 	handshakeFn func(context.Context) error // (*Conn).clientHandshake or serverHandshake
 	quic        *quicState                  // nil for non-QUIC connections
 
-	handshakeState atomic.Uint32
+	// isHandshakeComplete is true if the connection is currently transferring
+	// application data (i.e. is not currently processing a handshake).
+	// isHandshakeComplete is true implies handshakeErr == nil.
+	isHandshakeComplete atomic.Bool
 	// constant after handshake; protected by handshakeMutex
 	handshakeMutex sync.Mutex
 	handshakeErr   error   // error resulting from handshake
@@ -130,8 +133,8 @@ type Conn struct {
 	changedCipherTLS13 bool
 	ccsPlaintextTLS13  bool // Indicates whether the changeCipherSpec is plain text.
 
-	// early data
-	earlyData earlyData
+	// earlyHandshakeState is the state of the early handshake.
+	earlyHandshakeState earlyHandshakeState
 
 	// kernel tls
 	rawConn  syscall.RawConn
@@ -143,12 +146,6 @@ type Conn struct {
 
 	tmp [16]byte
 }
-
-const (
-	handshakeRunning uint32 = iota
-	handshakeEarly
-	handshakeCompleted
-)
 
 // Access to net.Conn methods.
 // Cannot just embed net.Conn because that would
@@ -822,13 +819,13 @@ func (c *Conn) readRecordOrCCS(expectChangeCipherSpec bool) error {
 	if c.in.err != nil {
 		return c.in.err
 	}
-	handshakeState := c.handshakeState.Load()
+	handshakeComplete := c.isHandshakeComplete.Load()
 
 	if c.quic != nil {
 		return c.in.setErrorLocked(errors.New("tls: internal error: attempted to read record with QUIC transport"))
 	}
 
-	typ, data, err := c.readRawRecord(handshakeState)
+	typ, data, err := c.readRawRecord(handshakeComplete)
 	if err != nil {
 		return err
 	}
@@ -839,14 +836,14 @@ func (c *Conn) readRecordOrCCS(expectChangeCipherSpec bool) error {
 
 	// Application Data messages are always protected.
 	if c.in.cipher == nil && typ == recordTypeApplicationData {
-		if handshakeState == handshakeEarly && !(c.isClient || c.earlyData.done) {
-			// Skip early data when server did HRR
+		if c.discardingEarlyData() {
+			// discard early_data when we do helloRetryRequest
 			return c.readRecordOrCCS(expectChangeCipherSpec)
 		}
 		return c.in.setErrorLocked(c.sendAlert(alertUnexpectedMessage))
 	}
 
-	if (typ == recordTypeApplicationData || (typ == recordTypeHandshake && handshakeState != handshakeCompleted)) && len(data) > 0 {
+	if (typ == recordTypeApplicationData || (typ == recordTypeHandshake && !handshakeComplete)) && len(data) > 0 {
 		// This is a state-advancing message: reset the retry count.
 		c.retryCount = 0
 		c.uselessRecordCount = UselessRecordCount{}
@@ -970,7 +967,7 @@ func (c *Conn) readRecordOrCCS(expectChangeCipherSpec bool) error {
 		}
 
 	case recordTypeApplicationData:
-		if handshakeState == handshakeRunning || (handshakeState == handshakeEarly && (c.isClient || c.earlyData.done)) || expectChangeCipherSpec {
+		if !(handshakeComplete || c.readingEarlyData()) || expectChangeCipherSpec {
 			return c.in.setErrorLocked(c.sendAlert(alertUnexpectedMessage))
 		}
 		// Some OpenSSL servers send empty records in order to randomize the
@@ -980,12 +977,12 @@ func (c *Conn) readRecordOrCCS(expectChangeCipherSpec bool) error {
 			return c.retryReadRecord(expectChangeCipherSpec)
 		}
 
-		if handshakeState == handshakeEarly {
-			if !c.earlyData.Add(len(data)) {
-				c.sendAlert(alertUnexpectedMessage)
-				return c.in.setErrorLocked(fmt.Errorf("tls: received early data exceeds maximum (%d bytes)", c.earlyData.max))
-			}
+		// Enforce the early data limit.
+		if !handshakeComplete && !c.checkEarlyData(len(data)) {
+			c.sendAlert(alertUnexpectedMessage)
+			return c.in.setErrorLocked(c.throwEarlyDataExceeded())
 		}
+
 		// Note that data is owned by c.rawInput, following the Next call above,
 		// to avoid copying the plaintext. This is safe because c.rawInput is
 		// not read from or written to until c.input is drained.
@@ -1023,10 +1020,10 @@ sendAlert:
 	return c.in.setErrorLocked(errors.New("tls: too many ignored records"))
 }
 
-func (c *Conn) readRawRecord(handshakeState uint32) (typ recordType, data []byte, err error) {
+func (c *Conn) readRawRecord(handshakeComplete bool) (typ recordType, data []byte, err error) {
 	// Read from kernel.
 	if c.in.usingKernel() {
-		return c.readKernelRecord(handshakeState)
+		return c.readKernelRecord()
 	}
 
 	// Read header, payload.
@@ -1049,7 +1046,7 @@ func (c *Conn) readRawRecord(handshakeState uint32) (typ recordType, data []byte
 	// start with a uint16 length where the MSB is set and the first record
 	// is always < 256 bytes long. Therefore typ == 0x80 strongly suggests
 	// an SSLv2 client.
-	if handshakeState != handshakeCompleted && typ == 0x80 {
+	if !handshakeComplete && typ == 0x80 {
 		c.sendAlert(alertProtocolVersion)
 		err = c.in.setErrorLocked(c.newRecordHeaderError(nil, "unsupported SSLv2 handshake received"))
 		return
@@ -1098,21 +1095,23 @@ func (c *Conn) readRawRecord(handshakeState uint32) (typ recordType, data []byte
 	// Process message.
 	record := c.rawInput.Next(recordHeaderLen + n)
 	data, typ, err = c.decrypt(record)
-	if err != nil {
-		switch err {
-		case errPlaintextAlert:
-			c.in.setErrorLocked(c.sendAlert(alertBadRecordMAC))
-			return typ, data, nil
-		case alertBadRecordMAC:
-			if handshakeState == handshakeEarly && !(c.isClient || c.earlyData.done) {
-				// Skip decrypt error when server rejected early data
-				return c.readRawRecord(handshakeState)
-			}
+	switch err {
+	case nil:
+		return
+	case errPlaintextAlert:
+		c.in.setErrorLocked(c.sendAlert(alertBadRecordMAC))
+		return typ, data, nil
+	case alertBadRecordMAC:
+		if c.discardingEarlyData() {
+			// discard early_data when we do rejected early_data.
+			return c.readRawRecord(handshakeComplete)
 		}
+
+		fallthrough
+	default:
 		err = c.in.setErrorLocked(c.sendAlert(err.(alert)))
 		return
 	}
-	return
 }
 
 // readFromUntil reads from r into c.rawInput until c.rawInput contains
@@ -1336,11 +1335,12 @@ func (c *Conn) writeRecordLocked(typ recordType, data []byte) (int, error) {
 		_, outBuf = sliceForAppend(outBuf[:0], recordHeaderLen)
 		outBuf[0] = byte(typ)
 		vers := c.vers
-		if vers == 0 {
+		switch vers {
+		case 0:
 			// Some TLS servers fail if the record version is
 			// greater than TLS 1.0 for the initial ClientHello.
 			vers = VersionTLS10
-		} else if vers == VersionTLS13 {
+		case VersionTLS13:
 			// TLS 1.3 froze the record layer version to 1.2.
 			// See RFC 8446, Section 5.1.
 			vers = VersionTLS12
@@ -1541,15 +1541,6 @@ func (c *Conn) Write(b []byte) (int, error) {
 		return 0, err
 	}
 
-	if c.isClient && c.handshakeState.Load() == handshakeEarly {
-		c.earlyData.Lock()
-		defer c.earlyData.Unlock()
-
-		if err := c.writeClientEarlyData(b); err != nil {
-			return 0, err
-		}
-	}
-
 	c.out.Lock()
 	defer c.out.Unlock()
 
@@ -1628,7 +1619,7 @@ func (c *Conn) handleRenegotiation() error {
 	c.handshakeMutex.Lock()
 	defer c.handshakeMutex.Unlock()
 
-	c.handshakeState.Store(handshakeRunning)
+	c.isHandshakeComplete.Store(false)
 	if c.handshakeErr = c.clientHandshake(context.Background()); c.handshakeErr == nil {
 		c.handshakes++
 	}
@@ -1654,6 +1645,8 @@ func (c *Conn) handlePostHandshakeMessage() error {
 
 	switch msg := msg.(type) {
 	case *endOfEarlyDataMsg:
+		// end_of_early_data is a TLS 1.3 message that indicates the end of early data.
+		// It not a post-handshake message, but we use it to continue the early handshake.
 		return c.handleEndOfEarlyData()
 	case *newSessionTicketMsgTLS13:
 		return c.handleNewSessionTicket(msg)
@@ -1674,7 +1667,7 @@ func (c *Conn) handleKeyUpdate(keyUpdate *keyUpdateMsg) error {
 		return c.in.setErrorLocked(errors.New("tls: received unexpected key update message"))
 	}
 
-	if c.handshakeState.Load() == handshakeEarly {
+	if !c.isHandshakeComplete.Load() {
 		c.sendAlert(alertUnexpectedMessage)
 		return unexpectedMessageError(&endOfEarlyDataMsg{}, keyUpdate)
 	}
@@ -1746,24 +1739,8 @@ func (c *Conn) Read(b []byte) (int, error) {
 		return 0, nil
 	}
 
-	if c.handshakeState.Load() == handshakeEarly {
-		if err := c.waitEarlyHandshake(); err != nil {
-			return 0, err
-		}
-	}
-
 	c.in.Lock()
 	defer c.in.Unlock()
-
-	if c.earlyData.Len() > 0 {
-		n, _ := c.earlyData.Read(b)
-
-		if c.earlyData.Len() == 0 {
-			c.earlyData.Reset()
-		}
-
-		return n, nil
-	}
 
 	for c.input.Len() == 0 {
 		if err := c.readRecord(); err != nil {
@@ -1801,29 +1778,10 @@ func (c *Conn) writeTo(w io.Writer) (int64, error) {
 		return 0, err
 	}
 
-	if c.handshakeState.Load() == handshakeEarly {
-		if err := c.waitEarlyHandshake(); err != nil {
-			return 0, err
-		}
-	}
-
 	c.in.Lock()
 	defer c.in.Unlock()
 
 	var written int64
-	if c.earlyData.Len() > 0 {
-		n, err := c.earlyData.WriteTo(w)
-		written += n
-
-		if c.earlyData.Len() == 0 {
-			c.earlyData.Reset()
-		}
-
-		if err != nil {
-			return written, err
-		}
-	}
-
 	for {
 		n, err := c.input.WriteTo(w)
 		written += n
@@ -1844,6 +1802,10 @@ func (c *Conn) writeTo(w io.Writer) (int64, error) {
 
 // Close closes the connection.
 func (c *Conn) Close() error {
+	if c.attachRequired() {
+		return nil
+	}
+
 	// Interlock with Conn.Write above.
 	var x int32
 	for {
@@ -1866,7 +1828,7 @@ func (c *Conn) Close() error {
 	}
 
 	var alertErr error
-	if c.handshakeState.Load() == handshakeCompleted {
+	if c.isWritable() {
 		if err := c.closeNotify(); err != nil {
 			alertErr = fmt.Errorf("tls: failed to send closeNotify alert (but connection was closed anyway): %w", err)
 		}
@@ -1884,16 +1846,11 @@ var errEarlyCloseWrite = errors.New("tls: CloseWrite called before handshake com
 // called once the handshake has completed and does not call CloseWrite on the
 // underlying connection. Most callers should just use [Conn.Close].
 func (c *Conn) CloseWrite() error {
-	switch c.handshakeState.Load() {
-	case handshakeRunning:
+	if !c.isWritable() {
 		return errEarlyCloseWrite
-	case handshakeEarly:
-		return c.earlyCloseNotify()
-	case handshakeCompleted:
-		return c.closeNotify()
-	default:
-		return errors.New("tls: unknown handshake state")
 	}
+
+	return c.closeNotify()
 }
 
 func (c *Conn) closeNotify() error {
@@ -1950,8 +1907,12 @@ func (c *Conn) handshakeContext(ctx context.Context) (ret error) {
 	// Fast sync/atomic-based exit if there is no handshake in flight and the
 	// last one succeeded without an error. Avoids the expensive context setup
 	// and mutex for most Read and Write calls.
-	if handshakeState := c.handshakeState.Load(); handshakeState == handshakeCompleted {
+	if c.isHandshakeComplete.Load() {
 		return nil
+	}
+
+	if c.attachRequired() {
+		return errors.New("tls: handshake before attach a connection on EarlyClient")
 	}
 
 	handshakeCtx, cancel := context.WithCancel(ctx)
@@ -1982,7 +1943,10 @@ func (c *Conn) handshakeContext(ctx context.Context) (ret error) {
 	if err := c.handshakeErr; err != nil {
 		return err
 	}
-	if handshakeState := c.handshakeState.Load(); handshakeState != handshakeRunning {
+	if c.isHandshakeComplete.Load() {
+		return nil
+	}
+	if c.readingEarlyData() {
 		return nil
 	}
 
@@ -1998,10 +1962,14 @@ func (c *Conn) handshakeContext(ctx context.Context) (ret error) {
 		c.flush()
 	}
 
-	if c.handshakeErr == nil && c.handshakeState.Load() == handshakeRunning {
+	if c.readingEarlyData() {
+		return nil
+	}
+
+	if c.handshakeErr == nil && !c.isHandshakeComplete.Load() {
 		c.handshakeErr = errors.New("tls: internal error: handshake should have had a result")
 	}
-	if c.handshakeErr != nil && c.handshakeState.Load() == handshakeCompleted {
+	if c.handshakeErr != nil && c.isHandshakeComplete.Load() {
 		panic("tls: internal error: handshake returned an error but is marked successful")
 	}
 
@@ -2043,7 +2011,7 @@ func (c *Conn) ConnectionState() ConnectionState {
 
 func (c *Conn) connectionStateLocked() ConnectionState {
 	var state ConnectionState
-	state.HandshakeComplete = c.handshakeState.Load() == handshakeCompleted
+	state.HandshakeComplete = c.isHandshakeComplete.Load()
 	state.Version = c.vers
 	state.NegotiatedProtocol = c.clientProtocol
 	state.ClientProtocolSetting = c.clientProtocolSetting
@@ -2079,6 +2047,7 @@ func (c *Conn) connectionStateLocked() ConnectionState {
 		state.ekm = c.ekm
 	}
 	state.ECHAccepted = c.echAccepted
+	state.EarlyDataAccepted = c.earlyDataAccepted()
 	return state
 }
 
@@ -2100,7 +2069,7 @@ func (c *Conn) VerifyHostname(host string) error {
 	if !c.isClient {
 		return errors.New("tls: VerifyHostname called on TLS server connection")
 	}
-	if c.handshakeState.Load() != handshakeCompleted {
+	if !c.isHandshakeComplete.Load() {
 		return errors.New("tls: handshake has not yet been performed")
 	}
 	if len(c.verifiedChains) == 0 {

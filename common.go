@@ -372,9 +372,12 @@ type ConnectionState struct {
 	TLSUnique []byte
 
 	// ECHAccepted indicates if Encrypted Client Hello was offered by the client
-	// and accepted by the server. Currently, ECH is supported only on the
-	// client side.
+	// and accepted by the server.
 	ECHAccepted bool
+
+	// EarlyDataAccepted indicates if Early Data was offered by the client
+	// and accepted by the server.
+	EarlyDataAccepted bool
 
 	// HelloRetryRequest indicates whether we sent a HelloRetryRequest if we
 	// are a server, or if we received a HelloRetryRequest if we are a client.
@@ -1008,6 +1011,8 @@ type Config struct {
 	// Use Conn.ConfirmHandshake to wait until the data is known not
 	// to be replayed after reading it.
 	//
+	// It only works on the connection which is not quic.
+	//
 	// See https://tools.ietf.org/html/rfc8446#section-2.3.
 	AllowEarlyData bool
 
@@ -1015,10 +1020,15 @@ type Config struct {
 	// session tickets to send at most this number of bytes of 0-RTT data.
 	// 0-RTT data is subject to replay and has memory DoS implications.
 	// The server will later be able to refuse the 0-RTT data with
-	// Allow0RTT, or wait for the client to prove that it's not
+	// AllowEarlyData, or wait for the client to prove that it's not
 	// replayed with Conn.ConfirmHandshake.
 	//
 	// It only works on the server.
+	//
+	// It only applied for we issued new session tickets.
+	// If a session ticket is larger than current MaxEarlyData, the limit
+	// will be ignored and the client will be allowed to send 0-RTT data
+	// up to the size of the session ticket.
 	//
 	// See https://tools.ietf.org/html/rfc8446#section-2.3.
 	MaxEarlyData uint32
@@ -1960,6 +1970,10 @@ func (c *Config) BuildNameToCertificate() {
 	}
 }
 
+func (c *Config) allowEarlyData() bool {
+	return c != nil && c.AllowEarlyData
+}
+
 func (c *Config) maxEarlyData() uint32 {
 	if c == nil || !c.AllowEarlyData {
 		return 0
@@ -1980,6 +1994,15 @@ func (c *Config) updateClientHelloPadding(m *clientHelloMsg, helloRetryRequest b
 		QUIC:              len(m.sessionId) == 0,
 	})
 	m.updatePaddingExtension(length, ok)
+}
+
+func (config *Config) setupClientHello(outer, inner *clientHelloMsg, helloRetryRequest bool) error {
+	if err := config.setupInnerClientHelloCompress(outer, inner); err != nil {
+		return err
+	}
+
+	config.updateClientHelloPadding(inner, helloRetryRequest)
+	return nil
 }
 
 func (c *Config) shuffleExtensions(m *clientHelloMsg) {

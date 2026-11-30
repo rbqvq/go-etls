@@ -114,7 +114,7 @@ func (hs *serverHandshakeStateTLS13) handshake() error {
 			return err
 		}
 	default:
-		// early handshake in handleEndOfEarlyData
+		c.acceptEarlyData(hs)
 	}
 
 	return nil
@@ -172,10 +172,6 @@ func (hs *serverHandshakeStateTLS13) processClientHello() error {
 	if len(hs.clientHello.secureRenegotiation) != 0 {
 		c.sendAlert(alertHandshakeFailure)
 		return errors.New("tls: initial handshake had non-empty renegotiation extension")
-	}
-
-	if hs.clientHello.earlyData && c.quic == nil {
-		c.handshakeState.Store(handshakeEarly)
 	}
 
 	hs.hello.sessionId = hs.clientHello.sessionId
@@ -454,11 +450,11 @@ func (hs *serverHandshakeStateTLS13) checkForResumption() error {
 			return nil
 		}
 
-		if sessionState.maxEarlyData <= 0 {
+		if !sessionState.EarlyData || sessionState.maxEarlyData == 0 {
 			return nil
 		}
 
-		if !c.config.AllowEarlyData {
+		if !c.allowEarlyData() {
 			return nil
 		}
 
@@ -490,10 +486,6 @@ func (hs *serverHandshakeStateTLS13) checkForResumption() error {
 			c.sendAlert(alertInternalError)
 			return err
 		}
-
-		if c.quic == nil {
-			c.initServerEarlyData(hs, sessionState.maxEarlyData)
-		}
 		return nil
 	}
 
@@ -507,7 +499,7 @@ func (hs *serverHandshakeStateTLS13) doFullHandshake() error {
 		return err
 	}
 
-	if err := hs.readClientEarlyData(); err != nil {
+	if err := hs.drainClientEarlyData(); err != nil {
 		return err
 	}
 	if err := hs.readClientParameters(); err != nil {
@@ -523,7 +515,7 @@ func (hs *serverHandshakeStateTLS13) doFullHandshake() error {
 		return err
 	}
 
-	c.handshakeState.Store(handshakeCompleted)
+	c.isHandshakeComplete.Store(true)
 	return nil
 }
 
@@ -541,7 +533,7 @@ func (hs *serverHandshakeStateTLS13) doEarlyHandshake() error {
 		return err
 	}
 
-	c.handshakeState.Store(handshakeCompleted)
+	c.isHandshakeComplete.Store(true)
 	return nil
 }
 
@@ -713,6 +705,10 @@ func (hs *serverHandshakeStateTLS13) doHelloRetryRequest(selectedGroup CurveID) 
 		return nil, err
 	}
 
+	if err := hs.drainClientEarlyData(); err != nil {
+		return nil, err
+	}
+
 	// clientHelloMsg is not included in the transcript.
 	msg, err := c.readHandshake(nil)
 	if err != nil {
@@ -805,7 +801,6 @@ func (hs *serverHandshakeStateTLS13) doHelloRetryRequest(selectedGroup CurveID) 
 		c.sendAlert(alertIllegalParameter)
 		return nil, errors.New("tls: client indicated early data in second ClientHello")
 	}
-	c.earlyData.done = true
 
 	if illegalClientHelloChange(clientHello, hs.clientHello) {
 		c.sendAlert(alertIllegalParameter)
@@ -1224,6 +1219,7 @@ func (c *Conn) sendSessionTicket(sessionState *SessionState, maxEarlyData uint32
 	state.ageAdd = byteorder.BEUint32(ageAdd)
 
 	if !c.didHRR {
+		state.EarlyData = maxEarlyData > 0
 		state.maxEarlyData = maxEarlyData
 	}
 
@@ -1261,20 +1257,14 @@ func (c *Conn) sendSessionTicket(sessionState *SessionState, maxEarlyData uint32
 }
 
 func (c *Conn) handleEndOfEarlyData() error {
-	if c.handshakeState.Load() != handshakeEarly {
+	if c.isHandshakeComplete.Load() {
 		return c.in.setErrorLocked(c.sendAlert(alertUnexpectedMessage))
 	}
 
-	if c.earlyData.done {
-		return c.in.setErrorLocked(c.sendAlert(alertUnexpectedMessage))
-	}
-	c.earlyData.done = true
-
-	c.handshakeErr = c.earlyData.Handshake()
-	return c.handshakeErr
+	return c.doEarlyHandshake()
 }
 
-func (hs *serverHandshakeStateTLS13) readClientEarlyData() error {
+func (hs *serverHandshakeStateTLS13) drainClientEarlyData() error {
 	c := hs.c
 
 	if c.quic != nil {
@@ -1285,14 +1275,7 @@ func (hs *serverHandshakeStateTLS13) readClientEarlyData() error {
 		return nil
 	}
 
-	for c.hand.Len() == 0 {
-		if err := c.readRecord(); err != nil {
-			return err
-		}
-	}
-
-	c.earlyData.done = true
-	return nil
+	return c.discardEarlyData()
 }
 
 func (hs *serverHandshakeStateTLS13) readClientParameters() error {

@@ -20,7 +20,6 @@ import (
 	"hash"
 	"io"
 	"net"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -378,39 +377,50 @@ func (c *Conn) clientHandshake(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	if session == nil {
-		hello := hello
-		if ech != nil {
-			if err := c.config.setupInnerClientHelloCompress(hello, ech.innerHello); err != nil {
-				return err
-			}
-			hello = ech.innerHello
-		}
 
-		c.config.updateClientHelloPadding(hello, false)
-	} else {
-		defer func() {
-			// If we got a handshake failure when resuming a session, throw away
-			// the session ticket. See RFC 5077, Section 3.2.
-			//
-			// RFC 8446 makes no mention of dropping tickets on failure, but it
-			// does require servers to abort on invalid binders, so we need to
-			// delete tickets to recover from a corrupted PSK.
-			if err != nil {
-				if cacheKey := c.clientSessionCacheKey(); cacheKey != "" {
-					c.config.ClientSessionCache.Put(cacheKey, nil)
-				}
-			}
-		}()
+	// early_data requires EarlyClient for non-QUIC connections.
+	hello.earlyData = hello.earlyData && c.quic != nil
+
+	err = c.setupClientHello(hello, ech)
+	if err != nil {
+		return err
 	}
 
+	if _, err := c.writeHandshakeRecord(hello, nil); err != nil {
+		return err
+	}
+
+	if err := c.setupEarlySecret(hello, ech, session, earlySecret); err != nil {
+		return err
+	}
+
+	err = c.doClientHandshake(ctx, hello, keyShareKeys, ech, session, earlySecret, binderKey, false)
+	if err != nil {
+		goto handshake_failed
+	}
+
+	return nil
+
+handshake_failed:
+	if session == nil {
+		return err
+	}
+
+	if cacheKey := c.clientSessionCacheKey(); cacheKey != "" {
+		c.config.ClientSessionCache.Put(cacheKey, nil)
+	}
+
+	return err
+}
+
+func (c *Conn) setupClientHello(hello *clientHelloMsg, ech *echClientContext) error {
 	if ech != nil {
 		// Overwrite the server name in the outer hello with the public facing
 		// name.
 		hello.serverName = string(ech.config.PublicName)
 		// Generate a new random for the outer hello.
 		hello.random = make([]byte, 32)
-		_, err = io.ReadFull(c.config.rand(), hello.random)
+		_, err := io.ReadFull(c.config.rand(), hello.random)
 		if err != nil {
 			return errors.New("tls: short read from Rand: " + err.Error())
 		}
@@ -421,159 +431,139 @@ func (c *Conn) clientHandshake(ctx context.Context) (err error) {
 	}
 
 	c.serverName = hello.serverName
+	return nil
+}
 
-	if _, err := c.writeHandshakeRecord(hello, nil); err != nil {
+func (c *Conn) setupEarlySecret(
+	hello *clientHelloMsg, ech *echClientContext,
+	session *SessionState, earlySecret *tls13.EarlySecret,
+) error {
+	if !hello.earlyData {
+		return nil
+	}
+
+	transcriptHello := hello
+	if ech != nil {
+		transcriptHello = ech.innerHello
+	}
+
+	suite := cipherSuiteTLS13ByID(session.cipherSuite)
+	transcript := suite.hash.New()
+	if err := transcriptMsg(transcriptHello, transcript); err != nil {
 		return err
 	}
 
-	handshakeFn := func() error {
-		// serverHelloMsg is not included in the transcript
-		msg, err := c.readHandshake(nil)
-		if err != nil {
-			return err
-		}
+	earlyTrafficSecret := earlySecret.ClientEarlyTrafficSecret(transcript)
+	c.setWriteTrafficSecret(suite, QUICEncryptionLevelEarly, earlyTrafficSecret, maxPlaintext+1)
 
-		serverHello, ok := msg.(*serverHelloMsg)
-		if !ok {
-			c.sendAlert(alertUnexpectedMessage)
-			return unexpectedMessageError(serverHello, msg)
-		}
+	err := c.config.writeKeyLog(keyLogLabelClientEarly, transcriptHello.random, earlyTrafficSecret)
+	if err != nil {
+		c.sendAlert(alertInternalError)
+		return err
+	}
 
-		if err := c.pickTLSVersion(serverHello); err != nil {
-			return err
-		}
+	return nil
+}
 
-		extensions := hello.extensionList
-		for _, extension := range serverHello.extensions {
-			switch extension := extension.(type) {
-			case nil:
-			case *UnimplementedExtension:
-				for _, ext := range extensions {
-					if ext == nil {
-						continue
-					}
+func (c *Conn) doClientHandshake(
+	ctx context.Context,
+	hello *clientHelloMsg, keyShareKeys []*keySharePrivateKeys, ech *echClientContext,
+	session *SessionState, earlySecret *tls13.EarlySecret, binderKey []byte,
+	sendEarlyData bool,
+) error {
+	// serverHelloMsg is not included in the transcript
+	msg, err := c.readHandshake(nil)
+	if err != nil {
+		return err
+	}
 
-					if ext.ExtensionId() != extension.ExtensionId() {
-						continue
-					}
+	serverHello, ok := msg.(*serverHelloMsg)
+	if !ok {
+		c.sendAlert(alertUnexpectedMessage)
+		return unexpectedMessageError(serverHello, msg)
+	}
 
-					ext.NegotiatedVersion(c.vers)
+	if err := c.pickTLSVersion(serverHello); err != nil {
+		return err
+	}
 
-					ok, err := ext.Unmarshal(typeServerHello, false, extension.Data, c.extensionState)
-					if !ok {
-						return c.sendAlert(alertDecodeError)
-					}
-					if err != nil {
-						c.sendAlert(alertIllegalParameter)
-						return err
-					}
-					break
+	extensions := hello.extensionList
+	for _, extension := range serverHello.extensions {
+		switch extension := extension.(type) {
+		case nil:
+		case *UnimplementedExtension:
+			for _, ext := range extensions {
+				if ext == nil {
+					continue
 				}
+
+				if ext.ExtensionId() != extension.ExtensionId() {
+					continue
+				}
+
+				ext.NegotiatedVersion(c.vers)
+
+				ok, err := ext.Unmarshal(typeServerHello, false, extension.Data, c.extensionState)
+				if !ok {
+					return c.sendAlert(alertDecodeError)
+				}
+				if err != nil {
+					c.sendAlert(alertIllegalParameter)
+					return err
+				}
+				break
 			}
 		}
+	}
 
-		// If we are negotiating a protocol version that's lower than what we
-		// support, check for the server downgrade canaries.
-		// See RFC 8446, Section 4.1.3.
-		maxVers := c.config.maxSupportedVersion(roleClient, c.quic != nil)
-		tls12Downgrade := string(serverHello.random[24:]) == downgradeCanaryTLS12
-		tls11Downgrade := string(serverHello.random[24:]) == downgradeCanaryTLS11
-		if maxVers == VersionTLS13 && c.vers <= VersionTLS12 && (tls12Downgrade || tls11Downgrade) ||
-			maxVers == VersionTLS12 && c.vers <= VersionTLS11 && tls11Downgrade {
-			c.sendAlert(alertIllegalParameter)
-			return errors.New("tls: downgrade attempt detected, possibly due to a MitM attack or a broken middlebox")
-		}
+	// If we are negotiating a protocol version that's lower than what we
+	// support, check for the server downgrade canaries.
+	// See RFC 8446, Section 4.1.3.
+	maxVers := c.config.maxSupportedVersion(roleClient, c.quic != nil)
+	tls12Downgrade := string(serverHello.random[24:]) == downgradeCanaryTLS12
+	tls11Downgrade := string(serverHello.random[24:]) == downgradeCanaryTLS11
+	if maxVers == VersionTLS13 && c.vers <= VersionTLS12 && (tls12Downgrade || tls11Downgrade) ||
+		maxVers == VersionTLS12 && c.vers <= VersionTLS11 && tls11Downgrade {
+		c.sendAlert(alertIllegalParameter)
+		return errors.New("tls: downgrade attempt detected, possibly due to a MitM attack or a broken middlebox")
+	}
 
-		if c.vers == VersionTLS13 {
-			hs := &clientHandshakeStateTLS13{
-				c:            c,
-				ctx:          ctx,
-				serverHello:  serverHello,
-				hello:        hello,
-				keyShareKeys: keyShareKeys,
-				session:      session,
-				earlySecret:  earlySecret,
-				binderKey:    binderKey,
-				echContext:   ech,
-				sentDummyCCS: hello.earlyData,
-				extensions:   extensions,
-			}
-			return hs.handshake()
-		}
-
-		hs := &clientHandshakeState{
-			c:           c,
-			ctx:         ctx,
-			serverHello: serverHello,
-			hello:       hello,
-			session:     session,
-			echContext:  ech,
-			extensions:  extensions,
+	if c.vers == VersionTLS13 {
+		hs := &clientHandshakeStateTLS13{
+			c:            c,
+			ctx:          ctx,
+			serverHello:  serverHello,
+			hello:        hello,
+			keyShareKeys: keyShareKeys,
+			session:      session,
+			earlySecret:  earlySecret,
+			binderKey:    binderKey,
+			echContext:   ech,
+			sentDummyCCS: sendEarlyData,
+			extensions:   extensions,
 		}
 		return hs.handshake()
 	}
 
-	if hello.earlyData {
-		transcriptHello := hello
-		if ech != nil {
-			transcriptHello = ech.innerHello
-		}
-
-		if c.quic == nil {
-			c.initClientEarlyData(session.maxEarlyData)
-			if err := c.writeChangeCipherRecord(); err != nil {
-				return err
-			}
-		}
-
-		suite := cipherSuiteTLS13ByID(session.cipherSuite)
-		transcript := suite.hash.New()
-		if err := transcriptMsg(transcriptHello, transcript); err != nil {
-			return err
-		}
-
-		earlyTrafficSecret := earlySecret.ClientEarlyTrafficSecret(transcript)
-		c.setWriteTrafficSecret(suite, QUICEncryptionLevelEarly, earlyTrafficSecret, maxPlaintext+1)
-
-		err = c.config.writeKeyLog(keyLogLabelClientEarly, transcriptHello.random, earlyTrafficSecret)
-		if err != nil {
-			c.sendAlert(alertInternalError)
-			return err
-		}
-
-		if c.quic == nil {
-			go func() {
-				c.in.Lock()
-				defer c.in.Unlock()
-
-				// let caller can write early data.
-				runtime.Gosched()
-
-				if err := handshakeFn(); err != nil {
-					// If we got a handshake failure when resuming a session with early data,
-					// throw away the session ticket to recover.
-					if cacheKey := c.clientSessionCacheKey(); cacheKey != "" {
-						c.config.ClientSessionCache.Put(cacheKey, nil)
-					}
-
-					c.handshakeErr = err
-					c.flush()
-				}
-
-				c.earlyData.Done()
-				c.earlyData.Reset()
-				c.earlyData.Notify()
-			}()
-
-			return nil
-		}
+	if sendEarlyData {
+		return errors.New("tls: server selected TLS 1.0-1.2, but we offered early_data.")
 	}
 
-	return handshakeFn()
+	hs := &clientHandshakeState{
+		c:           c,
+		ctx:         ctx,
+		serverHello: serverHello,
+		hello:       hello,
+		session:     session,
+		echContext:  ech,
+		extensions:  extensions,
+	}
+	return hs.handshake()
 }
 
 func (c *Conn) loadSession(outer *clientHelloMsg, ech *echClientContext) (
-	session *SessionState, earlySecret *tls13.EarlySecret, binderKey []byte, err error) {
+	session *SessionState, earlySecret *tls13.EarlySecret, binderKey []byte, err error,
+) {
 	if c.config.SessionTicketsDisabled || c.config.ClientSessionCache == nil {
 		return nil, nil, nil, nil
 	}
@@ -591,124 +581,126 @@ func (c *Conn) loadSession(outer *clientHelloMsg, ech *echClientContext) (
 		hello.pskModes = []uint8{pskModeDHE}
 	}
 
-	// Session resumption is not allowed if renegotiating because
-	// renegotiation is primarily used to allow a client to send a client
-	// certificate, which would be skipped if session resumption occurred.
-	if c.handshakes != 0 {
-		return nil, nil, nil, nil
-	}
-
 	// Try to resume a previously negotiated TLS session, if available.
 	cacheKey := c.clientSessionCacheKey()
 	if cacheKey == "" {
-		return nil, nil, nil, nil
+		goto no_session
 	}
-	cs, ok := c.config.ClientSessionCache.Get(cacheKey)
-	if !ok || cs == nil {
-		return nil, nil, nil, nil
-	}
-	session = cs.session
 
-	// Check that version used for the previous session is still valid.
-	versOk := false
-	for _, v := range hello.supportedVersions {
-		if v == session.version {
-			versOk = true
-			break
+	// Use scoped for goto.
+	{
+		// Session resumption is not allowed if renegotiating because
+		// renegotiation is primarily used to allow a client to send a client
+		// certificate, which would be skipped if session resumption occurred.
+		if c.handshakes != 0 {
+			goto no_session
 		}
-	}
-	if !versOk {
-		return nil, nil, nil, nil
-	}
 
-	if !c.checkServerCertificate(cacheKey, session) {
-		return nil, nil, nil, nil
-	}
+		cs, ok := c.config.ClientSessionCache.Get(cacheKey)
+		if !ok || cs == nil {
+			goto no_session
+		}
+		session = cs.session
 
-	if session.version != VersionTLS13 {
-		// In TLS 1.2 the cipher suite must match the resumed session. Ensure we
-		// are still offering it.
-		if mutualCipherSuite(hello.cipherSuites, session.cipherSuite) == nil {
-			return nil, nil, nil, nil
+		// Check that version used for the previous session is still valid.
+		versOk := slices.Contains(hello.supportedVersions, session.version)
+		if !versOk {
+			goto no_session
+		}
+
+		if !c.checkServerCertificate(cacheKey, session) {
+			goto no_session
+		}
+
+		if session.version != VersionTLS13 {
+			// In TLS 1.2 the cipher suite must match the resumed session. Ensure we
+			// are still offering it.
+			if mutualCipherSuite(hello.cipherSuites, session.cipherSuite) == nil {
+				goto no_session
+			}
+
+			// Check that the session ticket is not expired.
+			if session.useBy != 0 && c.config.time().After(time.Unix(int64(session.useBy), 0)) {
+				goto drop_session
+			}
+
+			hello.sessionTicket = session.ticket
+
+			c.config.setupClientHello(outer, hello, false)
+			return session, earlySecret, binderKey, nil
 		}
 
 		// Check that the session ticket is not expired.
-		if session.useBy != 0 && c.config.time().After(time.Unix(int64(session.useBy), 0)) {
-			c.config.ClientSessionCache.Put(cacheKey, nil)
-			return nil, nil, nil, nil
+		if c.config.time().After(time.Unix(int64(session.useBy), 0)) {
+			goto drop_session
 		}
 
-		hello.sessionTicket = session.ticket
-		c.config.updateClientHelloPadding(hello, false)
-		return
-	}
-
-	// Check that the session ticket is not expired.
-	if c.config.time().After(time.Unix(int64(session.useBy), 0)) {
-		c.config.ClientSessionCache.Put(cacheKey, nil)
-		return nil, nil, nil, nil
-	}
-
-	// In TLS 1.3 the KDF hash must match the resumed session. Ensure we
-	// offer at least one cipher suite with that hash.
-	cipherSuite := cipherSuiteTLS13ByID(session.cipherSuite)
-	if cipherSuite == nil {
-		return nil, nil, nil, nil
-	}
-	cipherSuiteOk := false
-	for _, offeredID := range hello.cipherSuites {
-		offeredSuite := cipherSuiteTLS13ByID(offeredID)
-		if offeredSuite != nil && offeredSuite.hash == cipherSuite.hash {
-			cipherSuiteOk = true
-			break
+		// In TLS 1.3 the KDF hash must match the resumed session. Ensure we
+		// offer at least one cipher suite with that hash.
+		cipherSuite := cipherSuiteTLS13ByID(session.cipherSuite)
+		if cipherSuite == nil {
+			goto no_session
 		}
-	}
-	if !cipherSuiteOk {
-		return nil, nil, nil, nil
-	}
+		cipherSuiteOk := false
+		for _, offeredID := range hello.cipherSuites {
+			offeredSuite := cipherSuiteTLS13ByID(offeredID)
+			if offeredSuite != nil && offeredSuite.hash == cipherSuite.hash {
+				cipherSuiteOk = true
+				break
+			}
+		}
+		if !cipherSuiteOk {
+			goto no_session
+		}
 
-	if c.quic != nil && c.quic.enableSessionEvents {
-		c.quicResumeSession(session)
-	}
+		if c.quic != nil && c.quic.enableSessionEvents {
+			c.quicResumeSession(session)
+		}
 
-	if c.config.AllowEarlyData && session.maxEarlyData > 0 {
-		// For 0-RTT, the cipher suite has to match exactly, and we need to be
-		// offering the same ALPN.
-		if mutualCipherSuiteTLS13(hello.cipherSuites, session.cipherSuite) != nil {
-			if session.alpnProtocol == "" {
-				hello.earlyData = true
-			} else {
-				if slices.Contains(hello.alpnProtocols, session.alpnProtocol) {
+		if c.allowEarlyData() && session.maxEarlyData > 0 {
+			// For 0-RTT, the cipher suite has to match exactly, and we need to be
+			// offering the same ALPN.
+			if mutualCipherSuiteTLS13(hello.cipherSuites, session.cipherSuite) != nil {
+				if session.alpnProtocol == "" || slices.Contains(hello.alpnProtocols, session.alpnProtocol) {
 					hello.earlyData = true
 				}
 			}
 		}
-	}
 
-	// Set the pre_shared_key extension. See RFC 8446, Section 4.2.11.1.
-	ticketAge := c.config.time().Sub(time.Unix(int64(session.createdAt), 0))
-	identity := pskIdentity{
-		label:               session.ticket,
-		obfuscatedTicketAge: uint32(ticketAge/time.Millisecond) + session.ageAdd,
-	}
-	hello.pskIdentities = []pskIdentity{identity}
-	hello.pskBinders = [][]byte{make([]byte, cipherSuite.hash.Size())}
+		// Set the pre_shared_key extension. See RFC 8446, Section 4.2.11.1.
+		ticketAge := c.config.time().Sub(time.Unix(int64(session.createdAt), 0))
+		identity := pskIdentity{
+			label:               session.ticket,
+			obfuscatedTicketAge: uint32(ticketAge/time.Millisecond) + session.ageAdd,
+		}
+		hello.pskIdentities = []pskIdentity{identity}
+		hello.pskBinders = [][]byte{make([]byte, cipherSuite.hash.Size())}
 
-	// Compute the PSK binders. See RFC 8446, Section 4.2.11.2.
-	earlySecret = tls13.NewEarlySecret(cipherSuite.hash.New, session.secret)
-	binderKey = earlySecret.ResumptionBinderKey()
-	transcript := cipherSuite.hash.New()
+		// Compute the PSK binders. See RFC 8446, Section 4.2.11.2.
+		earlySecret = tls13.NewEarlySecret(cipherSuite.hash.New, session.secret)
+		binderKey = earlySecret.ResumptionBinderKey()
+		transcript := cipherSuite.hash.New()
 
-	if err := c.config.setupInnerClientHelloCompress(outer, hello); err != nil {
-		return nil, nil, nil, err
-	}
-	c.config.updateClientHelloPadding(hello, false)
+		if err := c.config.setupClientHello(outer, hello, false); err != nil {
+			return nil, nil, nil, err
+		}
 
-	if err := computeAndUpdatePSK(hello, binderKey, transcript, cipherSuite.finishedHash); err != nil {
-		return nil, nil, nil, err
+		if err := computeAndUpdatePSK(hello, binderKey, transcript, cipherSuite.finishedHash); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 
 	return
+
+drop_session:
+	c.config.ClientSessionCache.Put(cacheKey, nil)
+
+no_session:
+	if err := c.config.setupClientHello(outer, hello, false); err != nil {
+		return nil, nil, nil, err
+	}
+
+	return nil, nil, nil, nil
 }
 
 func (c *Conn) pickTLSVersion(serverHello *serverHelloMsg) error {
@@ -736,8 +728,10 @@ func (c *Conn) pickTLSVersion(serverHello *serverHelloMsg) error {
 func (hs *clientHandshakeState) handshake() error {
 	c := hs.c
 
-	if c.handshakeState.Load() == handshakeEarly {
-		return errors.New("tls: server selected TLS 1.2 in early handshake")
+	if hs.hello.earlyData {
+		// If we are offer early_data, but server offered a incompatible version.
+		// We need to drop early_traffic_secret.
+		c.out.cipher = nil
 	}
 
 	// If we did not load a session (hs.session == nil), but we did set a
@@ -836,7 +830,7 @@ func (hs *clientHandshakeState) handshake() error {
 	}
 
 	c.ekm = ekmFromMasterSecret(c.vers, hs.suite, hs.masterSecret, hs.hello.random, hs.serverHello.random)
-	c.handshakeState.Store(handshakeCompleted)
+	c.isHandshakeComplete.Store(true)
 
 	return nil
 }

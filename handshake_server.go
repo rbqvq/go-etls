@@ -135,7 +135,7 @@ func (hs *serverHandshakeState) handshake() error {
 	}
 
 	c.ekm = ekmFromMasterSecret(c.vers, hs.suite, hs.masterSecret, hs.clientHello.random, hs.hello.random)
-	c.handshakeState.Store(handshakeCompleted)
+	c.isHandshakeComplete.Store(true)
 
 	return nil
 }

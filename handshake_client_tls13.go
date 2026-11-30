@@ -58,7 +58,7 @@ func (hs *clientHandshakeStateTLS13) handshake() error {
 
 	// The server must not select TLS 1.3 in a renegotiation. See RFC 8446,
 	// sections 4.1.2 and 4.1.3.
-	if c.handshakeState.Load() != handshakeEarly && c.handshakes > 0 {
+	if c.handshakes > 0 {
 		c.sendAlert(alertProtocolVersion)
 		return errors.New("tls: server selected TLS 1.3 in a renegotiation")
 	}
@@ -174,11 +174,12 @@ func (hs *clientHandshakeStateTLS13) handshake() error {
 	if err := hs.readServerParameters(); err != nil {
 		return err
 	}
-	if !hs.earlyData {
+	switch hs.earlyData {
+	case false:
 		if err := hs.doFullHandshake(); err != nil {
 			return err
 		}
-	} else {
+	default:
 		if err := hs.doEarlyHandshake(); err != nil {
 			return err
 		}
@@ -198,20 +199,12 @@ func (hs *clientHandshakeStateTLS13) handshake() error {
 	if err := c.setup(); err != nil {
 		return err
 	}
-	if err := hs.sendClientData(); err != nil {
-		return err
-	}
-	c.handshakeState.Store(handshakeCompleted)
+	c.isHandshakeComplete.Store(true)
 
 	return nil
 }
 
 func (hs *clientHandshakeStateTLS13) doFullHandshake() error {
-	// Server rejected 0-RTT, switching keys.
-	if hs.hello.earlyData {
-		hs.c.setWriteTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, hs.handshakeSecret, hs.maxSentLimit)
-	}
-
 	if err := hs.readServerCertificate(); err != nil {
 		return err
 	}
@@ -239,6 +232,7 @@ func (hs *clientHandshakeStateTLS13) doEarlyHandshake() error {
 		return err
 	}
 
+	// Switch to the handshake traffic secret for Finished.
 	hs.c.setWriteTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, hs.handshakeSecret, hs.maxSentLimit)
 
 	return nil
@@ -454,49 +448,49 @@ func (hs *clientHandshakeStateTLS13) processHelloRetryRequest() error {
 	if hello.earlyData {
 		hello.earlyData = false
 		c.rejectedEarlyData()
+		c.out.cipher = nil
 	}
 
-	if len(hello.pskIdentities) > 0 {
+	if hs.session != nil {
 		pskSuite := cipherSuiteTLS13ByID(hs.session.cipherSuite)
 		if pskSuite == nil {
 			return c.sendAlert(alertInternalError)
 		}
-		if pskSuite.hash == hs.suite.hash {
-			// Update binders and obfuscated_ticket_age.
-			ticketAge := c.config.time().Sub(time.Unix(int64(hs.session.createdAt), 0))
-			hello.pskIdentities[0].obfuscatedTicketAge = uint32(ticketAge/time.Millisecond) + hs.session.ageAdd
 
-			transcript := hs.suite.hash.New()
-			transcript.Write([]byte{typeMessageHash, 0, 0, uint8(len(chHash))})
-			transcript.Write(chHash)
-			if err := transcriptMsg(hs.serverHello, transcript); err != nil {
-				return err
-			}
-
-			if err := c.config.setupInnerClientHelloCompress(hs.hello, hello); err != nil {
-				return err
-			}
-			c.config.updateClientHelloPadding(hello, true)
-
-			if err := computeAndUpdatePSK(hello, hs.binderKey, transcript, hs.suite.finishedHash); err != nil {
-				return err
-			}
-		} else {
+		if pskSuite.hash != hs.suite.hash {
 			// Server selected a cipher suite incompatible with the PSK.
 			hello.pskIdentities = nil
 			hello.pskBinders = nil
-			if err := c.config.setupInnerClientHelloCompress(hs.hello, hello); err != nil {
-				return err
-			}
-			c.config.updateClientHelloPadding(hello, true)
+			goto setup_hello
 		}
-	} else {
-		if err := c.config.setupInnerClientHelloCompress(hs.hello, hello); err != nil {
+
+		// Update binders and obfuscated_ticket_age.
+		ticketAge := c.config.time().Sub(time.Unix(int64(hs.session.createdAt), 0))
+		hello.pskIdentities[0].obfuscatedTicketAge = uint32(ticketAge/time.Millisecond) + hs.session.ageAdd
+
+		transcript := hs.suite.hash.New()
+		transcript.Write([]byte{typeMessageHash, 0, 0, uint8(len(chHash))})
+		transcript.Write(chHash)
+		if err := transcriptMsg(hs.serverHello, transcript); err != nil {
 			return err
 		}
-		c.config.updateClientHelloPadding(hello, true)
+
+		if err := c.config.setupClientHello(hs.hello, hello, true); err != nil {
+			return err
+		}
+
+		if err := computeAndUpdatePSK(hello, hs.binderKey, transcript, hs.suite.finishedHash); err != nil {
+			return err
+		}
+		goto setup_ech
 	}
 
+setup_hello:
+	if err := c.config.setupClientHello(hs.hello, hello, true); err != nil {
+		return err
+	}
+
+setup_ech:
 	if isInnerHello {
 		// Any extensions which have changed in hello, but are mirrored in the
 		// outer hello and compressed, need to be copied to the outer hello, so
@@ -658,7 +652,7 @@ func (hs *clientHandshakeStateTLS13) establishHandshakeKeys() error {
 	clientSecret := handshakeSecret.ClientHandshakeTrafficSecret(hs.transcript)
 	hs.handshakeSecret = clientSecret
 	if !hs.hello.earlyData {
-		// Ensure we are encrypted if we disabled 0-RTT.
+		// Ensure we have a handshake secret if we not offer Early Data.
 		c.setWriteTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, hs.handshakeSecret, maxPlaintext+1)
 	}
 	serverSecret := handshakeSecret.ServerHandshakeTrafficSecret(hs.transcript)
@@ -772,6 +766,7 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 	}
 	if hs.hello.earlyData && !encryptedExtensions.earlyData {
 		c.rejectedEarlyData()
+		c.setWriteTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, hs.handshakeSecret, hs.maxSentLimit)
 	}
 	if encryptedExtensions.earlyData {
 		if hs.session.cipherSuite != c.cipherSuite {
@@ -782,6 +777,7 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 			c.sendAlert(alertHandshakeFailure)
 			return errors.New("tls: server accepted 0-RTT with the wrong ALPN")
 		}
+		c.acceptedEarlyData()
 		c.clientProtocolSetting = hs.session.alpnClientSetting
 		c.serverProtocolSetting = hs.session.alpnServerSetting
 		hs.earlyData = true
@@ -1241,7 +1237,6 @@ func (hs *clientHandshakeStateTLS13) sendClientEndOfEarly() error {
 		return nil
 	}
 
-	c.earlyData.Done()
 	if _, err := hs.c.writeHandshakeRecord(&endOfEarlyDataMsg{}, hs.transcript); err != nil {
 		return err
 	}
@@ -1268,34 +1263,10 @@ func (hs *clientHandshakeStateTLS13) sendClientFinished() error {
 	return nil
 }
 
-func (hs *clientHandshakeStateTLS13) sendClientData() error {
-	c := hs.c
-
-	if hs.earlyData {
-		return nil
-	}
-
-	data := c.earlyData.Data()
-	if len(data) == 0 {
-		return nil
-	}
-
-	c.out.Lock()
-	defer c.out.Unlock()
-
-	_, err := c.writeRecordLocked(recordTypeApplicationData, data)
-	return err
-}
-
 func (c *Conn) handleNewSessionTicket(msg *newSessionTicketMsgTLS13) error {
 	if !c.isClient {
 		c.sendAlert(alertUnexpectedMessage)
 		return errors.New("tls: received new session ticket from a client")
-	}
-
-	if c.handshakeState.Load() == handshakeEarly {
-		c.sendAlert(alertUnexpectedMessage)
-		return unexpectedMessageError(&endOfEarlyDataMsg{}, msg)
 	}
 
 	if c.config.SessionTicketsDisabled || c.config.ClientSessionCache == nil {
