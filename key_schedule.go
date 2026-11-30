@@ -9,6 +9,7 @@ import (
 	"crypto/ecdh"
 	"crypto/hmac"
 	"crypto/mlkem"
+	"crypto/sha3"
 	"errors"
 	"hash"
 	"io"
@@ -16,7 +17,6 @@ import (
 	sm2ecdh "github.com/emmansun/gmsm/ecdh"
 	"gitlab.com/go-extension/ffdh"
 	"gitlab.com/go-extension/tls/internal/tls13"
-	"golang.org/x/crypto/sha3"
 )
 
 // nextTrafficSecret generates the next traffic secret, given the current one,
@@ -63,7 +63,7 @@ func kyberSharedSecret(mlkemSharedSecret, ciphertext []byte) []byte {
 	// Package mlkem768 implements ML-KEM, which compared to Kyber removed a
 	// final hashing step. Compute SHAKE-256(K || SHA3-256(c), 32) to match Kyber.
 	// See https://words.filippo.io/mlkem768/#bonus-track-using-a-ml-kem-implementation-as-kyber-v3.
-	h := sha3.NewShake256()
+	h := sha3.NewSHAKE256()
 	h.Write(mlkemSharedSecret)
 	ch := sha3.Sum256(ciphertext)
 	h.Write(ch[:])
