@@ -21,6 +21,7 @@ import (
 	"time"
 
 	ehash "gitlab.com/go-extension/hash"
+	"gitlab.com/go-extension/tls/extensions"
 	"gitlab.com/go-extension/tls/internal/byteorder"
 	"gitlab.com/go-extension/tls/internal/tls13"
 )
@@ -191,7 +192,7 @@ func (hs *serverHandshakeStateTLS13) processClientHello() error {
 	}
 
 	for _, suiteID := range preferenceOrder {
-		if IsGREASE(suiteID) {
+		if isGREASE(suiteID) {
 			continue
 		}
 
@@ -224,7 +225,7 @@ func (hs *serverHandshakeStateTLS13) processClientHello() error {
 	// Finally, pick in our fixed preference order.
 	preferredGroups := c.config.curvePreferences(c.vers)
 	preferredGroups = slices.DeleteFunc(preferredGroups, func(group CurveID) bool {
-		return IsGREASE(group) || !slices.Contains(hs.clientHello.supportedCurves, group)
+		return isGREASE(group) || !slices.Contains(hs.clientHello.supportedCurves, group)
 	})
 	if len(preferredGroups) == 0 {
 		c.sendAlert(alertHandshakeFailure)
@@ -330,7 +331,7 @@ func (hs *serverHandshakeStateTLS13) processClientHello() error {
 	}
 
 	for _, algorithm := range c.config.certificateCompressionPreferences() {
-		if IsGREASE(algorithm) {
+		if isGREASE(algorithm) {
 			continue
 		}
 
@@ -760,10 +761,10 @@ func (hs *serverHandshakeStateTLS13) doHelloRetryRequest(selectedGroup CurveID) 
 		}
 	}
 
-	for _, extension := range clientHello.extensionList {
+	for _, extension := range clientHello.exts {
 		switch extension := extension.(type) {
 		case nil:
-		case *UnimplementedExtension:
+		case *extensions.Unimplemented:
 			for _, ext := range hs.extensions {
 				if ext == nil {
 					continue
@@ -1299,7 +1300,7 @@ func (hs *serverHandshakeStateTLS13) readClientParameters() error {
 	for _, extension := range encryptedExtensions.extensions {
 		switch extension := extension.(type) {
 		case nil:
-		case *UnimplementedExtension:
+		case *extensions.Unimplemented:
 			for _, ext := range hs.extensions {
 				if ext.ExtensionId() != extension.Id {
 					continue

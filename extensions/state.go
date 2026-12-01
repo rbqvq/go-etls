@@ -2,16 +2,16 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-package tls
+package extensions
 
 import "sync"
 
-type ExtensionState struct {
+type State struct {
 	mutex   sync.RWMutex
 	storage map[any]any
 }
 
-func (es *ExtensionState) Get(key any) (value any, ok bool) {
+func (es *State) Get(key any) (value any, ok bool) {
 	es.mutex.RLock()
 	defer es.mutex.RUnlock()
 
@@ -19,7 +19,7 @@ func (es *ExtensionState) Get(key any) (value any, ok bool) {
 	return
 }
 
-func (es *ExtensionState) Set(key, value any) {
+func (es *State) Set(key, value any) {
 	es.mutex.Lock()
 	defer es.mutex.Unlock()
 

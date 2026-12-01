@@ -19,6 +19,8 @@ import (
 	"io"
 	"slices"
 	"time"
+
+	"gitlab.com/go-extension/tls/extensions"
 )
 
 // serverHandshakeState contains details of a server handshake in progress.
@@ -53,7 +55,7 @@ func (c *Conn) serverHandshake(ctx context.Context) error {
 			ctx:         ctx,
 			clientHello: clientHello,
 			echContext:  ech,
-			extensions:  clientHello.extensionList,
+			extensions:  clientHello.exts,
 		}
 		return hs.handshake()
 	}
@@ -62,7 +64,7 @@ func (c *Conn) serverHandshake(ctx context.Context) error {
 		c:           c,
 		ctx:         ctx,
 		clientHello: clientHello,
-		extensions:  clientHello.extensionList,
+		extensions:  clientHello.exts,
 	}
 	return hs.handshake()
 }
@@ -218,10 +220,10 @@ func (c *Conn) readClientHello(ctx context.Context) (*clientHelloMsg, *echServer
 		return nil, nil, errors.New("tls: Encrypted Client Hello cannot be used pre-TLS 1.3")
 	}
 
-	for i, extension := range clientHello.extensionList {
+	for i, extension := range clientHello.exts {
 		switch extension := extension.(type) {
 		case nil:
-		case *UnimplementedExtension:
+		case *extensions.Unimplemented:
 			for _, ext := range c.config.extensions() {
 				if ext == nil {
 					continue
@@ -243,7 +245,7 @@ func (c *Conn) readClientHello(ctx context.Context) (*clientHelloMsg, *echServer
 					return nil, nil, err
 				}
 
-				clientHello.extensionList[i] = ext
+				clientHello.exts[i] = ext
 				break
 			}
 		}
@@ -462,7 +464,7 @@ func (hs *serverHandshakeState) pickCipherSuite() error {
 	}
 
 	for _, suiteID := range preferenceOrder {
-		if IsGREASE(suiteID) {
+		if isGREASE(suiteID) {
 			continue
 		}
 
@@ -1215,7 +1217,7 @@ func clientHelloInfo(ctx context.Context, c *Conn, clientHello *clientHelloMsg) 
 		SupportedVersions:    supportedVersions,
 		Extensions:           clientHello.extensions,
 		CompressedExtensions: clientHello.echOuterExts,
-		ExtensionList:        clientHello.extensionList,
+		OfferedExtensions:    clientHello.exts,
 		Conn:                 conn,
 		HelloRetryRequest:    c.didHRR,
 		config:               c.config,

@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"gitlab.com/go-extension/tls/extensions"
 	"gitlab.com/go-extension/tls/internal/tls13"
 )
 
@@ -41,24 +42,24 @@ type clientHandshakeState struct {
 	extensions   []Extension
 }
 
-func (c *Conn) makeClientHelloExtensions(hello *clientHelloMsg, extensions []Extension) error {
+func (c *Conn) makeClientHelloExtensions(hello *clientHelloMsg, exts []Extension) error {
 	config := c.config
-	hello.extensionList = make([]Extension, 0, len(extensions))
+	hello.exts = make([]Extension, 0, len(exts))
 
 	grease_extensions_ids := make([]uint16, 0)
-	for _, extension := range extensions {
+	for _, extension := range exts {
 		if extension == nil {
 			continue
 		}
 
 		extension = extension.Clone()
 		switch extension := extension.(type) {
-		case *GREASEExtension:
+		case *extensions.GREASE:
 			switch len(grease_extensions_ids) {
 			case 0:
-				extension.Id = config.GREASE()
+				extension.Id = config.GREASE[uint16]()
 			case 1:
-				extension.Id = config.GREASE()
+				extension.Id = config.GREASE[uint16]()
 				if extension.Id == grease_extensions_ids[0] {
 					extension.Id ^= 0x1010
 				}
@@ -69,9 +70,9 @@ func (c *Conn) makeClientHelloExtensions(hello *clientHelloMsg, extensions []Ext
 			}
 			grease_extensions_ids = append(grease_extensions_ids, extension.Id)
 
-			hello.extensionList = append(hello.extensionList, extension)
+			hello.exts = append(hello.exts, extension)
 		default:
-			hello.extensionList = append(hello.extensionList, extension)
+			hello.exts = append(hello.exts, extension)
 		}
 	}
 
@@ -102,7 +103,7 @@ func (c *Conn) makeClientHello() (*clientHelloMsg, []*keySharePrivateKeys, *echC
 		return nil, nil, nil, errors.New("tls: no supported versions satisfy MinVersion and MaxVersion")
 	}
 
-	versions := slices.DeleteFunc(slices.Clone(supportedVersions), IsGREASE)
+	versions := slices.DeleteFunc(slices.Clone(supportedVersions), isGREASE)
 	slices.SortFunc(versions, func(a, b uint16) int { return int(b) - int(a) })
 	maxVersion := versions[0]
 	minVersion := versions[len(versions)-1]
@@ -170,8 +171,8 @@ func (c *Conn) makeClientHello() (*clientHelloMsg, []*keySharePrivateKeys, *echC
 
 CipherSuiteLoop:
 	for _, suiteId := range preferenceOrder {
-		if IsGREASE(suiteId) {
-			hello.cipherSuites = append(hello.cipherSuites, config.GREASE())
+		if isGREASE(suiteId) {
+			hello.cipherSuites = append(hello.cipherSuites, config.GREASE[uint16]())
 			continue
 		}
 
@@ -232,8 +233,8 @@ CipherSuiteLoop:
 	greasedGroups := make([]CurveID, 0, 2)
 	hello.supportedCurves = make([]CurveID, 0, len(curvePreferences))
 	for _, curveID := range curvePreferences {
-		if IsGREASE(curveID) {
-			curveID = CurveID(config.GREASE())
+		if isGREASE(curveID) {
+			curveID = config.GREASE[CurveID]()
 			greasedGroups = append(greasedGroups, curveID)
 		}
 
@@ -251,7 +252,7 @@ CipherSuiteLoop:
 	keyShareKeys := make([]*keySharePrivateKeys, 0, len(keySharePreferences))
 	hello.keyShares = make([]keyShare, 0, len(keySharePreferences))
 	for _, curveID := range keySharePreferences {
-		if IsGREASE(curveID) {
+		if isGREASE(curveID) {
 			if len(greasedGroups) <= 0 {
 				continue
 			}
@@ -301,7 +302,7 @@ CipherSuiteLoop:
 		}
 	} else {
 		innerExtensions := echConf.innerExtensions()
-		if minVersion <= VersionTLS12 && !hasExtension[*SupportedVersionsExtension](innerExtensions) {
+		if minVersion <= VersionTLS12 && !hasExtension[*extensions.SupportedVersions](innerExtensions) {
 			return nil, nil, nil, errors.New("tls: MinVersion must be >= VersionTLS13 or InnerExtension must be have *SupportedVersionsExtension if EncryptedClientHelloConfigList is populated")
 		}
 		if maxVersion <= VersionTLS12 {
@@ -326,9 +327,9 @@ CipherSuiteLoop:
 		ech.innerHello.encryptThenMAC = false
 		ech.innerHello.extendedMasterSecret = false
 		if !echConf.KeepCipherSuites {
-			ech.innerHello.cipherSuites = slices.DeleteFunc(ech.innerHello.cipherSuites, func(suite uint16) bool { return !IsGREASE(suite) && cipherSuiteTLS13ByID(suite) == nil })
+			ech.innerHello.cipherSuites = slices.DeleteFunc(ech.innerHello.cipherSuites, func(suite uint16) bool { return !isGREASE(suite) && cipherSuiteTLS13ByID(suite) == nil })
 		}
-		ech.innerHello.supportedVersions = slices.DeleteFunc(ech.innerHello.supportedVersions, func(v uint16) bool { return !IsGREASE(v) && v < VersionTLS13 })
+		ech.innerHello.supportedVersions = slices.DeleteFunc(ech.innerHello.supportedVersions, func(v uint16) bool { return !isGREASE(v) && v < VersionTLS13 })
 
 		info := append([]byte("tls ech\x00"), ech.config.raw...)
 		ech.encapsulatedKey, ech.hpkeContext, err = hpke.NewSender(echPK, kdf, aead, info)
@@ -487,12 +488,12 @@ func (c *Conn) doClientHandshake(
 		return err
 	}
 
-	extensions := hello.extensionList
+	exts := hello.exts
 	for _, extension := range serverHello.extensions {
 		switch extension := extension.(type) {
 		case nil:
-		case *UnimplementedExtension:
-			for _, ext := range extensions {
+		case *extensions.Unimplemented:
+			for _, ext := range exts {
 				if ext == nil {
 					continue
 				}
@@ -540,7 +541,7 @@ func (c *Conn) doClientHandshake(
 			binderKey:    binderKey,
 			echContext:   ech,
 			sentDummyCCS: sendEarlyData,
-			extensions:   extensions,
+			extensions:   exts,
 		}
 		return hs.handshake()
 	}
@@ -556,7 +557,7 @@ func (c *Conn) doClientHandshake(
 		hello:       hello,
 		session:     session,
 		echContext:  ech,
-		extensions:  extensions,
+		extensions:  exts,
 	}
 	return hs.handshake()
 }

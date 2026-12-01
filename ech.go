@@ -398,7 +398,7 @@ func decodeInnerClientHello(outer *clientHelloMsg, encoded []byte) (*clientHello
 		// browsers like Chrome to ensure TLS implementations correctly ignore unknown values.
 		// GREASE values follow a specific pattern: 0x?A0A, where ? can be any hex digit.
 		// These values should be ignored when processing supported TLS versions.
-		if IsGREASE(v) {
+		if isGREASE(v) {
 			continue
 		}
 

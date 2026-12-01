@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gitlab.com/go-extension/tls/extensions"
 )
 
 const (
@@ -556,9 +558,9 @@ type ClientHelloInfo struct {
 	// by the client in the ClientHelloInnner ECHOuterExtension.
 	CompressedExtensions []uint16
 
-	// Extensions lists the TLS extensions send by the client.
+	// OfferedExtensions lists the TLS extensions send by the client.
 	// If its nil, defaultExtension will be used.
-	ExtensionList []Extension
+	OfferedExtensions []Extension
 
 	// Conn is the underlying net.Conn for the connection. Do not read
 	// from, or write to, this connection; that will cause the TLS
@@ -650,6 +652,14 @@ const (
 	// request renegotiation.
 	RenegotiateFreelyAsClient
 )
+
+// PaddingRequest is used to request a specific padding length for the ClientHello message.
+type PaddingRequest struct {
+	UnpaddedLength    int
+	HelloInner        bool
+	HelloRetryRequest bool
+	QUIC              bool
+}
 
 // A Defaults structure is used to configure a TLS client or server defaults.
 type Defaults struct {
@@ -1494,11 +1504,11 @@ func (c *Config) supportedVersions(isClient bool, isQUIC bool) []uint16 {
 	if c != nil && c.SupportedVersions != nil {
 		versions := slices.Clone(c.SupportedVersions)
 		for i, v := range versions {
-			if !IsGREASE(v) {
+			if !isGREASE(v) {
 				continue
 			}
 
-			versions[i] = c.GREASE()
+			versions[i] = c.GREASE[uint16]()
 		}
 		return versions
 	}
@@ -1506,7 +1516,7 @@ func (c *Config) supportedVersions(isClient bool, isQUIC bool) []uint16 {
 	echInner := isClient && c != nil && c.EncryptedClientHelloConfigList != nil
 	if echInner {
 		echConf := c.echConfig()
-		echInner = !echConf.Disabled && !hasExtension[*SupportedVersionsExtension](echConf.innerExtensions())
+		echInner = !echConf.Disabled && !hasExtension[*extensions.SupportedVersions](echConf.innerExtensions())
 	}
 
 	versions := make([]uint16, 0, len(supportedVersions))
@@ -1532,7 +1542,7 @@ func (c *Config) supportedVersions(isClient bool, isQUIC bool) []uint16 {
 }
 
 func (c *Config) maxSupportedVersion(isClient bool, isQUIC bool) uint16 {
-	supportedVersions := slices.DeleteFunc(c.supportedVersions(isClient, isQUIC), IsGREASE)
+	supportedVersions := slices.DeleteFunc(c.supportedVersions(isClient, isQUIC), isGREASE)
 	if len(supportedVersions) == 0 {
 		return 0
 	}
@@ -1586,7 +1596,7 @@ func (c *Config) keySharePreferences(version uint16) []CurveID {
 		for _, curveID := range supportedCurves {
 			keySharePreferences = append(keySharePreferences, curveID)
 
-			if IsGREASE(curveID) {
+			if isGREASE(curveID) {
 				continue
 			}
 
@@ -1616,11 +1626,11 @@ func (c *Config) certificateCompressionPreferences() []CertificateCompressionAlg
 	if len(c.CertificateCompressionPreferences) > 0 {
 		algs := slices.Clone(c.CertificateCompressionPreferences)
 		for i, alg := range algs {
-			if !IsGREASE(alg) {
+			if !isGREASE(alg) {
 				continue
 			}
 
-			algs[i] = CertificateCompressionAlgorithm(c.GREASE())
+			algs[i] = c.GREASE[CertificateCompressionAlgorithm]()
 		}
 		return algs
 	}
@@ -1632,11 +1642,11 @@ func (c *Config) signatureAlgorithmsPreferences(minVers, maxVers uint16) []Signa
 	if len(c.SignatureAlgorithmsPreferences) > 0 {
 		sigAlgs := slices.Clone(c.SignatureAlgorithmsPreferences)
 		for i, sigAlg := range sigAlgs {
-			if !IsGREASE(sigAlg) {
+			if !isGREASE(sigAlg) {
 				continue
 			}
 
-			sigAlgs[i] = SignatureScheme(c.GREASE())
+			sigAlgs[i] = c.GREASE[SignatureScheme]()
 		}
 		return sigAlgs
 	}
@@ -1648,11 +1658,11 @@ func (c *Config) signatureAlgorithmsCertPreferences(minVers, maxVers uint16) []S
 	if len(c.SignatureAlgorithmsPreferences) > 0 {
 		sigAlgs := slices.Clone(c.SignatureAlgorithmsPreferences)
 		for i, sigAlg := range sigAlgs {
-			if !IsGREASE(sigAlg) {
+			if !isGREASE(sigAlg) {
 				continue
 			}
 
-			sigAlgs[i] = SignatureScheme(c.GREASE())
+			sigAlgs[i] = c.GREASE[SignatureScheme]()
 		}
 		return sigAlgs
 	}
@@ -1668,11 +1678,11 @@ func (c *Config) delegatedCredentialPreferences() []SignatureScheme {
 	if len(c.DelegatedCredentialPreferences) > 0 {
 		sigAlgs := slices.Clone(c.DelegatedCredentialPreferences)
 		for i, sigAlg := range sigAlgs {
-			if !IsGREASE(sigAlg) {
+			if !isGREASE(sigAlg) {
 				continue
 			}
 
-			sigAlgs[i] = SignatureScheme(c.GREASE())
+			sigAlgs[i] = c.GREASE[SignatureScheme]()
 		}
 		return sigAlgs
 	}
@@ -1685,7 +1695,7 @@ func (c *Config) delegatedCredentialPreferences() []SignatureScheme {
 func (c *Config) mutualVersion(isClient, isQUIC bool, peerVersions []uint16) (uint16, bool) {
 	supportedVersions := c.supportedVersions(isClient, isQUIC)
 	for _, v := range supportedVersions {
-		if IsGREASE(v) {
+		if isGREASE(v) {
 			continue
 		}
 
@@ -2219,7 +2229,7 @@ func supportedCertificateCompressionAlgorithms() []CertificateCompressionAlgorit
 }
 
 func isSupportedCertificateCompressionAlgorithms(algorithm CertificateCompressionAlgorithm, supportedAlgorithms []CertificateCompressionAlgorithm) bool {
-	if IsGREASE(algorithm) {
+	if isGREASE(algorithm) {
 		return false
 	}
 
@@ -2309,7 +2319,7 @@ func supportedSignatureAlgorithmsCert(minVers, maxVers uint16) []SignatureScheme
 }
 
 func isSupportedSignatureAlgorithm(sigAlg SignatureScheme, supportedSignatureAlgorithms []SignatureScheme) bool {
-	if IsGREASE(sigAlg) {
+	if isGREASE(sigAlg) {
 		return false
 	}
 

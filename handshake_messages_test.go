@@ -15,6 +15,8 @@ import (
 	"testing"
 	"testing/quick"
 	"time"
+
+	"gitlab.com/go-extension/tls/extensions"
 )
 
 var tests = []handshakeMessage{
@@ -164,18 +166,18 @@ func (*clientHelloMsg) Generate(rand *rand.Rand, size int) reflect.Value {
 			m.serverName = m.serverName[:len(m.serverName)-1]
 		}
 		if len(m.serverName) > 0 {
-			m.extensionList = append(m.extensionList, &ServerNameIndicationExtension{})
+			m.exts = append(m.exts, &extensions.ServerNameIndication{})
 		}
 	}
 
 	if rand.Intn(10) > 5 {
 		m.ocspStapling = true
-		m.extensionList = append(m.extensionList, &StatusRequestExtension{})
+		m.exts = append(m.exts, &extensions.StatusRequest{})
 	}
 
 	m.supportedPoints = randomBytes(rand.Intn(5)+1, rand)
 	if len(m.supportedPoints) > 0 {
-		m.extensionList = append(m.extensionList, &SupportedPointsExtension{})
+		m.exts = append(m.exts, &extensions.SupportedPoints{})
 	}
 
 	m.supportedCurves = make([]CurveID, rand.Intn(5)+1)
@@ -183,7 +185,7 @@ func (*clientHelloMsg) Generate(rand *rand.Rand, size int) reflect.Value {
 		m.supportedCurves[i] = CurveID(rand.Intn(30000) + 1)
 	}
 	if len(m.supportedCurves) > 0 {
-		m.extensionList = append(m.extensionList, &SupportedGroupsExtension{})
+		m.exts = append(m.exts, &extensions.SupportedGroups{})
 	}
 
 	if rand.Intn(10) > 5 {
@@ -193,65 +195,65 @@ func (*clientHelloMsg) Generate(rand *rand.Rand, size int) reflect.Value {
 		} else {
 			m.sessionTicket = make([]byte, 0)
 		}
-		m.extensionList = append(m.extensionList, &SessionTicketExtension{})
+		m.exts = append(m.exts, &extensions.SessionTicket{})
 	}
 
 	if rand.Intn(10) > 5 {
 		m.limitSupported = true
 		m.recordSizeLimit = uint16(rand.Intn(10))
-		m.extensionList = append(m.extensionList, &RecordSizeLimitExtension{})
+		m.exts = append(m.exts, &extensions.RecordSizeLimit{})
 	}
 
 	if rand.Intn(10) > 5 {
 		m.supportedSignatureAlgorithms = supportedSignatureAlgorithms(VersionTLS12, VersionTLS13)
-		m.extensionList = append(m.extensionList, &SignatureAlgorithmsExtension{})
+		m.exts = append(m.exts, &extensions.SignatureAlgorithms{})
 	}
 
 	if rand.Intn(10) > 5 {
 		m.supportedSignatureAlgorithmsCert = supportedSignatureAlgorithms(VersionTLS12, VersionTLS13)
-		m.extensionList = append(m.extensionList, &SignatureAlgorithmsCertExtension{})
+		m.exts = append(m.exts, &extensions.SignatureAlgorithmsCert{})
 	}
 
 	if rand.Intn(10) > 5 {
 		m.supportedSignatureAlgorithmsDC = supportedSignatureAlgorithmsDC()
-		m.extensionList = append(m.extensionList, &DelegatedCredentialsExtension{})
+		m.exts = append(m.exts, &extensions.DelegatedCredentials{})
 	}
 
 	for i := 0; i < rand.Intn(5); i++ {
 		m.alpnProtocols = append(m.alpnProtocols, randomString(rand.Intn(20)+1, rand))
 	}
 	if len(m.alpnProtocols) > 0 {
-		m.extensionList = append(m.extensionList, &ALPNExtension{})
+		m.exts = append(m.exts, &extensions.ALPN{})
 	}
 
 	if rand.Intn(10) > 5 {
 		m.scts = true
-		m.extensionList = append(m.extensionList, &SCTExtension{})
+		m.exts = append(m.exts, &extensions.SCT{})
 	}
 
 	if rand.Intn(10) > 5 {
 		m.secureRenegotiationSupported = true
 		m.secureRenegotiation = randomBytes(rand.Intn(50)+1, rand)
-		m.extensionList = append(m.extensionList, &RenegotiationInfoExtension{})
+		m.exts = append(m.exts, &extensions.RenegotiationInfo{})
 	}
 	if rand.Intn(10) > 5 {
 		m.encryptThenMAC = true
-		m.extensionList = append(m.extensionList, &EncryptThenMacExtension{})
+		m.exts = append(m.exts, &extensions.EncryptThenMac{})
 	}
 	if rand.Intn(10) > 5 {
 		m.extendedMasterSecret = true
-		m.extensionList = append(m.extensionList, &ExtendedMasterSecretExtension{})
+		m.exts = append(m.exts, &extensions.ExtendedMasterSecret{})
 	}
 	for i := 0; i < rand.Intn(5); i++ {
 		m.supportedVersions = append(m.supportedVersions, uint16(rand.Intn(0xffff)+1))
 	}
 	if len(m.supportedVersions) > 0 {
-		m.extensionList = append(m.extensionList, &SupportedVersionsExtension{})
+		m.exts = append(m.exts, &extensions.SupportedVersions{})
 	}
 
 	if rand.Intn(10) > 5 {
 		m.cookie = randomBytes(rand.Intn(500)+1, rand)
-		m.extensionList = append(m.extensionList, &CookieExtension{})
+		m.exts = append(m.exts, &extensions.Cookie{})
 	}
 
 	for i := 0; i < rand.Intn(5); i++ {
@@ -261,26 +263,26 @@ func (*clientHelloMsg) Generate(rand *rand.Rand, size int) reflect.Value {
 		m.keyShares = append(m.keyShares, ks)
 	}
 	if len(m.keyShares) > 0 {
-		m.extensionList = append(m.extensionList, &KeyShareExtension{})
+		m.exts = append(m.exts, &extensions.KeyShare{})
 	}
 
 	switch rand.Intn(3) {
 	case 1:
 		m.pskModes = []uint8{pskModeDHE}
-		m.extensionList = append(m.extensionList, &PSKModesExtension{})
+		m.exts = append(m.exts, &extensions.PSKModes{})
 	case 2:
 		m.pskModes = []uint8{pskModeDHE, pskModePlain}
-		m.extensionList = append(m.extensionList, &PSKModesExtension{})
+		m.exts = append(m.exts, &extensions.PSKModes{})
 	}
 
 	if rand.Intn(10) > 5 {
 		m.earlyData = true
-		m.extensionList = append(m.extensionList, &EarlyDataExtension{})
+		m.exts = append(m.exts, &extensions.EarlyData{})
 	}
 
 	if rand.Intn(10) > 5 {
 		m.encryptedClientHello = randomBytes(rand.Intn(50)+1, rand)
-		m.extensionList = append(m.extensionList, &EncryptedClientHelloExtension{})
+		m.exts = append(m.exts, &extensions.EncryptedClientHello{})
 	}
 	for i := 0; i < rand.Intn(5); i++ {
 		var psk pskIdentity
@@ -291,11 +293,11 @@ func (*clientHelloMsg) Generate(rand *rand.Rand, size int) reflect.Value {
 	}
 	if rand.Intn(10) > 5 {
 		m.quicTransportParameters = randomBytes(rand.Intn(500), rand)
-		m.extensionList = append(m.extensionList, &QUICTransportParametersExtension{})
+		m.exts = append(m.exts, &extensions.QUICTransportParameters{})
 	}
 
 	if len(m.pskIdentities) > 0 {
-		m.extensionList = append(m.extensionList, &PreSharedKeyExtension{})
+		m.exts = append(m.exts, &extensions.PreSharedKey{})
 	}
 	return reflect.ValueOf(m)
 }
@@ -309,75 +311,75 @@ func (*serverHelloMsg) Generate(rand *rand.Rand, size int) reflect.Value {
 	m.compressionMethod = uint8(rand.Intn(256))
 
 	m.supportedPoints = randomBytes(rand.Intn(5)+1, rand)
-	m.extensions = append(m.extensions, &SupportedPointsExtension{})
+	m.extensions = append(m.extensions, &extensions.SupportedPoints{})
 
 	if rand.Intn(10) > 5 {
 		m.ocspStapling = true
-		m.extensions = append(m.extensions, &StatusRequestExtension{})
+		m.extensions = append(m.extensions, &extensions.StatusRequest{})
 	}
 	if rand.Intn(10) > 5 {
 		m.ticketSupported = true
-		m.extensions = append(m.extensions, &SessionTicketExtension{})
+		m.extensions = append(m.extensions, &extensions.SessionTicket{})
 	}
 	if rand.Intn(10) > 5 {
 		m.limitSupported = true
 		m.recordSizeLimit = uint16(rand.Intn(10))
-		m.extensions = append(m.extensions, &RecordSizeLimitExtension{})
+		m.extensions = append(m.extensions, &extensions.RecordSizeLimit{})
 	}
 	if rand.Intn(10) > 5 {
 		m.alpnProtocol = randomString(rand.Intn(32)+1, rand)
-		m.extensions = append(m.extensions, &ALPNExtension{})
+		m.extensions = append(m.extensions, &extensions.ALPN{})
 	}
 
 	for i := 0; i < rand.Intn(4); i++ {
 		m.scts = append(m.scts, randomBytes(rand.Intn(500)+1, rand))
 	}
 	if len(m.scts) > 0 {
-		m.extensions = append(m.extensions, &SCTExtension{})
+		m.extensions = append(m.extensions, &extensions.SCT{})
 	}
 
 	if rand.Intn(10) > 5 {
 		m.secureRenegotiationSupported = true
 		m.secureRenegotiation = randomBytes(rand.Intn(50)+1, rand)
-		m.extensions = append(m.extensions, &RenegotiationInfoExtension{})
+		m.extensions = append(m.extensions, &extensions.RenegotiationInfo{})
 	}
 	if rand.Intn(10) > 5 {
 		m.encryptThenMAC = true
-		m.extensions = append(m.extensions, &EncryptThenMacExtension{})
+		m.extensions = append(m.extensions, &extensions.EncryptThenMac{})
 	}
 	if rand.Intn(10) > 5 {
 		m.extendedMasterSecret = true
-		m.extensions = append(m.extensions, &ExtendedMasterSecretExtension{})
+		m.extensions = append(m.extensions, &extensions.ExtendedMasterSecret{})
 	}
 	if rand.Intn(10) > 5 {
 		m.supportedVersion = uint16(rand.Intn(0xffff) + 1)
-		m.extensions = append(m.extensions, &SupportedVersionsExtension{})
+		m.extensions = append(m.extensions, &extensions.SupportedVersions{})
 	}
 	if rand.Intn(10) > 5 {
 		m.cookie = randomBytes(rand.Intn(500)+1, rand)
-		m.extensions = append(m.extensions, &CookieExtension{})
+		m.extensions = append(m.extensions, &extensions.Cookie{})
 	}
 	if rand.Intn(10) > 5 {
 		m.serverShare.group = CurveID(rand.Intn(30000) + 1)
 		m.serverShare.data = randomBytes(rand.Intn(200)+1, rand)
 
-		m.extensions = append(m.extensions, &KeyShareExtension{})
+		m.extensions = append(m.extensions, &extensions.KeyShare{})
 	} else if rand.Intn(10) > 5 {
 		m.selectedGroup = CurveID(rand.Intn(30000) + 1)
-		m.extensions = append(m.extensions, &KeyShareExtension{})
+		m.extensions = append(m.extensions, &extensions.KeyShare{})
 	}
 	if rand.Intn(10) > 5 {
 		m.selectedIdentityPresent = true
 		m.selectedIdentity = uint16(rand.Intn(0xffff))
-		m.extensions = append(m.extensions, &PreSharedKeyExtension{})
+		m.extensions = append(m.extensions, &extensions.PreSharedKey{})
 	}
 	if rand.Intn(10) > 5 {
 		m.encryptedClientHello = randomBytes(rand.Intn(50)+1, rand)
-		m.extensions = append(m.extensions, &EncryptedClientHelloExtension{})
+		m.extensions = append(m.extensions, &extensions.EncryptedClientHello{})
 	}
 	if rand.Intn(10) > 5 {
 		m.serverNameAck = true
-		m.extensions = append(m.extensions, &ServerNameIndicationExtension{})
+		m.extensions = append(m.extensions, &extensions.ServerNameIndication{})
 	}
 
 	return reflect.ValueOf(m)
@@ -388,16 +390,16 @@ func (*encryptedExtensionsMsg) Generate(rand *rand.Rand, size int) reflect.Value
 
 	if rand.Intn(10) > 5 {
 		m.alpnProtocol = randomString(rand.Intn(32)+1, rand)
-		m.extensions = append(m.extensions, &ALPNExtension{})
+		m.extensions = append(m.extensions, &extensions.ALPN{})
 	}
 	if rand.Intn(10) > 5 {
 		m.earlyData = true
-		m.extensions = append(m.extensions, &EarlyDataExtension{})
+		m.extensions = append(m.extensions, &extensions.EarlyData{})
 	}
 	if rand.Intn(10) > 5 {
 		m.limitSupported = true
 		m.recordSizeLimit = uint16(rand.Intn(10))
-		m.extensions = append(m.extensions, &RecordSizeLimitExtension{})
+		m.extensions = append(m.extensions, &extensions.RecordSizeLimit{})
 	}
 
 	return reflect.ValueOf(m)

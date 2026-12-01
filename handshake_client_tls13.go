@@ -18,6 +18,7 @@ import (
 	"slices"
 	"time"
 
+	"gitlab.com/go-extension/tls/extensions"
 	"gitlab.com/go-extension/tls/internal/tls13"
 )
 
@@ -124,11 +125,11 @@ func (hs *clientHandshakeStateTLS13) handshake() error {
 				return errors.New("tls: unexpected server_name extension in server hello")
 			}
 
-			hs.extensions = hs.echContext.innerHello.extensionList
+			hs.extensions = hs.echContext.innerHello.exts
 			for _, extension := range hs.serverHello.extensions {
 				switch extension := extension.(type) {
 				case nil:
-				case *UnimplementedExtension:
+				case *extensions.Unimplemented:
 					for _, ext := range hs.extensions {
 						if ext == nil {
 							continue
@@ -356,11 +357,11 @@ func (hs *clientHandshakeStateTLS13) processHelloRetryRequest() error {
 				isInnerHello = true
 				c.echAccepted = true
 
-				hs.extensions = hs.echContext.innerHello.extensionList
+				hs.extensions = hs.echContext.innerHello.exts
 				for _, extension := range hs.serverHello.extensions {
 					switch extension := extension.(type) {
 					case nil:
-					case *UnimplementedExtension:
+					case *extensions.Unimplemented:
 						for _, ext := range hs.extensions {
 							if ext == nil {
 								continue
@@ -421,7 +422,7 @@ func (hs *clientHandshakeStateTLS13) processHelloRetryRequest() error {
 			c.sendAlert(alertIllegalParameter)
 			return errors.New("tls: server selected unsupported group")
 		}
-		if IsGREASE(curveID) {
+		if isGREASE(curveID) {
 			c.sendAlert(alertIllegalParameter)
 			return errors.New("tls: server selected greased group")
 		}
@@ -525,12 +526,11 @@ setup_ech:
 	}
 	hs.serverHello = serverHello
 
-	extensions := hs.hello.extensionList
 	for _, extension := range serverHello.extensions {
 		switch extension := extension.(type) {
 		case nil:
-		case *UnimplementedExtension:
-			for _, ext := range extensions {
+		case *extensions.Unimplemented:
+			for _, ext := range hs.hello.exts {
 				if ext == nil {
 					continue
 				}
@@ -694,7 +694,7 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 	for _, extension := range encryptedExtensions.extensions {
 		switch extension := extension.(type) {
 		case nil:
-		case *UnimplementedExtension:
+		case *extensions.Unimplemented:
 			for _, ext := range hs.extensions {
 				if ext == nil {
 					continue
@@ -1142,7 +1142,7 @@ func (hs *clientHandshakeStateTLS13) sendClientCertificate() error {
 
 	var certificateCompressionAlgorithm CertificateCompressionAlgorithm
 	for _, algorithm := range c.config.certificateCompressionPreferences() {
-		if IsGREASE(algorithm) {
+		if isGREASE(algorithm) {
 			continue
 		}
 

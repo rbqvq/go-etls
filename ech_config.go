@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 
+	"gitlab.com/go-extension/tls/extensions"
 	"gitlab.com/go-extension/tls/internal/byteorder"
 )
 
@@ -75,10 +76,10 @@ func (config *ECHConfig) compressedExtensions() []Extension {
 
 func generateOuterPSK(rand io.Reader, outer, inner *clientHelloMsg) error {
 	hasOuterPSK := func(ext Extension) bool {
-		_, ok := ext.(*PreSharedKeyExtension)
+		_, ok := ext.(*extensions.PreSharedKey)
 		return ok
 	}
-	if inner.pskIdentities == nil || inner.pskBinders == nil || !slices.ContainsFunc(outer.extensionList, hasOuterPSK) {
+	if inner.pskIdentities == nil || inner.pskBinders == nil || !slices.ContainsFunc(outer.exts, hasOuterPSK) {
 		outer.pskIdentities = nil
 		outer.pskBinders = nil
 		return nil
@@ -124,23 +125,23 @@ func (config *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg
 		return err
 	}
 
-	if inner.compressedList != nil {
-		inner.echOuterExts = outer.echOuterExtensions(inner.compressedList)
+	if inner.echCompressedExts != nil {
+		inner.echOuterExts = outer.echOuterExtensions(inner.echCompressedExts)
 		return nil
 	}
 
 	compressed := slices.Clone(config.echConfig().compressedExtensions())
 
-	extensionsList := make([]Extension, 0, len(inner.extensionList)+len(compressed))
-	compressedList := make([]Extension, 0, len(compressed))
-	for _, extension := range inner.extensionList {
-		extensionsList = append(extensionsList, extension)
+	exts := make([]Extension, 0, len(inner.exts)+len(compressed))
+	echCompressedExts := make([]Extension, 0, len(compressed))
+	for _, extension := range inner.exts {
+		exts = append(exts, extension)
 
-		if _, ok := extension.(*ECHOuterExtension); !ok {
+		if _, ok := extension.(*extensions.ECHOuter); !ok {
 			continue
 		}
 
-		for _, ext := range outer.extensionList {
+		for _, ext := range outer.exts {
 			if ext == nil {
 				continue
 			}
@@ -148,9 +149,9 @@ func (config *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg
 			for i, extension := range compressed {
 				switch extension.(type) {
 				case nil,
-					*EncryptedClientHelloExtension,
-					*ECHOuterExtension,
-					*PaddingExtension:
+					*extensions.EncryptedClientHello,
+					*extensions.ECHOuter,
+					*extensions.Padding:
 					continue
 				}
 
@@ -158,8 +159,8 @@ func (config *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg
 					continue
 				}
 
-				extensionsList = append(extensionsList, ext)
-				compressedList = append(compressedList, ext)
+				exts = append(exts, ext)
+				echCompressedExts = append(echCompressedExts, ext)
 				compressed = slices.Delete(compressed, i, i+1)
 				break
 			}
@@ -170,8 +171,8 @@ func (config *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg
 		}
 	}
 
-	inner.extensionList = extensionsList
-	inner.compressedList = compressedList
-	inner.echOuterExts = outer.echOuterExtensions(compressedList)
+	inner.exts = exts
+	inner.echCompressedExts = echCompressedExts
+	inner.echOuterExts = outer.echOuterExtensions(echCompressedExts)
 	return nil
 }

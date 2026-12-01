@@ -128,7 +128,7 @@ func TestDecodeInnerClientHelloOuterExtensions(t *testing.T) {
 		ocspStapling:         true,
 		supportedCurves:      []CurveID{CurveP256},
 		encryptedClientHello: []byte{byte(innerECHExt)},
-		extensionList:        defaultExtensions,
+		exts:                 defaultExtensions,
 	}
 	outer.original = mustMarshal(t, outer)
 

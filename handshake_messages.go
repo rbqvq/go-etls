@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"gitlab.com/go-extension/rand"
+	"gitlab.com/go-extension/tls/extensions"
 	"golang.org/x/crypto/cryptobyte"
 )
 
@@ -108,9 +109,9 @@ type clientHelloMsg struct {
 	// extensions are only populated on the server-side of a handshake
 	extensions []uint16
 
-	echOuterExts   []uint16
-	compressedList []Extension
-	extensionList  []Extension
+	echOuterExts      []uint16
+	echCompressedExts []Extension
+	exts              []Extension
 }
 
 func (m *clientHelloMsg) echInner() bool {
@@ -127,101 +128,101 @@ func (m *clientHelloMsg) echOuterExtensions(compressed []Extension) []uint16 {
 	for _, extension := range compressed {
 		switch extension.(type) {
 		case nil:
-		case *ServerNameIndicationExtension:
+		case *extensions.ServerNameIndication:
 			if len(m.serverName) > 0 {
 				echOuterExts = append(echOuterExts, extensionServerName)
 			}
-		case *SupportedPointsExtension:
+		case *extensions.SupportedPoints:
 			if len(m.supportedPoints) > 0 {
 				echOuterExts = append(echOuterExts, extensionSupportedPoints)
 			}
-		case *SessionTicketExtension:
+		case *extensions.SessionTicket:
 			if m.ticketSupported {
 				echOuterExts = append(echOuterExts, extensionSessionTicket)
 			}
-		case *RenegotiationInfoExtension:
+		case *extensions.RenegotiationInfo:
 			if m.secureRenegotiationSupported {
 				echOuterExts = append(echOuterExts, extensionRenegotiationInfo)
 			}
-		case *EncryptThenMacExtension:
+		case *extensions.EncryptThenMac:
 			if m.encryptThenMAC {
 				echOuterExts = append(echOuterExts, extensionEncryptThenMAC)
 			}
-		case *ExtendedMasterSecretExtension:
+		case *extensions.ExtendedMasterSecret:
 			if m.extendedMasterSecret {
 				echOuterExts = append(echOuterExts, extensionExtendedMasterSecret)
 			}
-		case *SCTExtension:
+		case *extensions.SCT:
 			if m.scts {
 				echOuterExts = append(echOuterExts, extensionSCT)
 			}
-		case *EarlyDataExtension:
+		case *extensions.EarlyData:
 			if m.earlyData {
 				echOuterExts = append(echOuterExts, extensionEarlyData)
 			}
-		case *QUICTransportParametersExtension:
+		case *extensions.QUICTransportParameters:
 			if m.quicTransportParameters != nil {
 				echOuterExts = append(echOuterExts, extensionQUICTransportParameters)
 			}
-		case *EncryptedClientHelloExtension:
-		case *StatusRequestExtension:
+		case *extensions.EncryptedClientHello:
+		case *extensions.StatusRequest:
 			if m.ocspStapling {
 				echOuterExts = append(echOuterExts, extensionStatusRequest)
 			}
-		case *SupportedGroupsExtension:
+		case *extensions.SupportedGroups:
 			if len(m.supportedCurves) > 0 {
 				echOuterExts = append(echOuterExts, extensionSupportedCurves)
 			}
-		case *SignatureAlgorithmsExtension:
+		case *extensions.SignatureAlgorithms:
 			if len(m.supportedSignatureAlgorithms) > 0 {
 				echOuterExts = append(echOuterExts, extensionSignatureAlgorithms)
 			}
-		case *SignatureAlgorithmsCertExtension:
+		case *extensions.SignatureAlgorithmsCert:
 			if len(m.supportedSignatureAlgorithmsCert) > 0 {
 				echOuterExts = append(echOuterExts, extensionSignatureAlgorithmsCert)
 			}
-		case *DelegatedCredentialsExtension:
+		case *extensions.DelegatedCredentials:
 			if len(m.supportedSignatureAlgorithmsDC) > 0 {
 				echOuterExts = append(echOuterExts, extensionDelegatedCredentials)
 			}
-		case *ALPNExtension:
+		case *extensions.ALPN:
 			if len(m.alpnProtocols) > 0 {
 				echOuterExts = append(echOuterExts, extensionALPN)
 			}
-		case *LegacyALPSExtension:
+		case *extensions.LegacyALPS:
 			if len(m.alpsProtocols) > 0 {
 				echOuterExts = append(echOuterExts, extensionLegacyALPS)
 			}
-		case *ALPSExtension:
+		case *extensions.ALPS:
 			if len(m.alpsProtocols) > 0 {
 				echOuterExts = append(echOuterExts, extensionALPS)
 			}
-		case *SupportedVersionsExtension:
+		case *extensions.SupportedVersions:
 			if len(m.supportedVersions) > 0 {
 				echOuterExts = append(echOuterExts, extensionSupportedVersions)
 			}
-		case *CompressedCertificateExtension:
+		case *extensions.CompressedCertificate:
 			if len(m.supportedCertificateCompressionAlgorithms) > 0 {
 				echOuterExts = append(echOuterExts, extensionCompressCertificate)
 			}
-		case *RecordSizeLimitExtension:
+		case *extensions.RecordSizeLimit:
 			if m.limitSupported {
 				echOuterExts = append(echOuterExts, extensionRecordSizeLimit)
 			}
-		case *CookieExtension:
+		case *extensions.Cookie:
 			if len(m.cookie) > 0 {
 				echOuterExts = append(echOuterExts, extensionCookie)
 			}
-		case *KeyShareExtension:
+		case *extensions.KeyShare:
 			if len(m.keyShares) > 0 {
 				echOuterExts = append(echOuterExts, extensionKeyShare)
 			}
-		case *PSKModesExtension:
+		case *extensions.PSKModes:
 			if len(m.pskModes) > 0 {
 				echOuterExts = append(echOuterExts, extensionPSKModes)
 			}
-		case *ECHOuterExtension:
-		case *PreSharedKeyExtension:
+		case *extensions.ECHOuter:
+		case *extensions.PreSharedKey:
 			if len(m.pskIdentities) > 0 {
 				echOuterExts = append(echOuterExts, extensionPreSharedKey)
 			}
@@ -237,7 +238,7 @@ func (m *clientHelloMsg) echOuterExtensions(compressed []Extension) []uint16 {
 
 func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 	var exts cryptobyte.Builder
-	for _, extension := range m.extensionList {
+	for _, extension := range m.exts {
 		if extension == nil {
 			continue
 		}
@@ -247,7 +248,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 		}
 
 		switch extension.(type) {
-		case *ServerNameIndicationExtension:
+		case *extensions.ServerNameIndication:
 			if len(m.serverName) > 0 {
 				// RFC 6066, Section 3
 				exts.AddUint16(extensionServerName)
@@ -260,7 +261,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *SupportedPointsExtension:
+		case *extensions.SupportedPoints:
 			if len(m.supportedPoints) > 0 {
 				// RFC 4492, Section 5.1.2
 				exts.AddUint16(extensionSupportedPoints)
@@ -270,7 +271,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *SessionTicketExtension:
+		case *extensions.SessionTicket:
 			if m.ticketSupported {
 				// RFC 5077, Section 3.2
 				exts.AddUint16(extensionSessionTicket)
@@ -278,7 +279,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					exts.AddBytes(m.sessionTicket)
 				})
 			}
-		case *RenegotiationInfoExtension:
+		case *extensions.RenegotiationInfo:
 			if m.secureRenegotiationSupported {
 				// RFC 5746, Section 3.2
 				exts.AddUint16(extensionRenegotiationInfo)
@@ -288,31 +289,31 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *EncryptThenMacExtension:
+		case *extensions.EncryptThenMac:
 			if m.encryptThenMAC {
 				// RFC 7366
 				exts.AddUint16(extensionEncryptThenMAC)
 				exts.AddUint16(0) // empty extension_data
 			}
-		case *ExtendedMasterSecretExtension:
+		case *extensions.ExtendedMasterSecret:
 			if m.extendedMasterSecret {
 				// RFC 7627
 				exts.AddUint16(extensionExtendedMasterSecret)
 				exts.AddUint16(0) // empty extension_data
 			}
-		case *SCTExtension:
+		case *extensions.SCT:
 			if m.scts {
 				// RFC 6962, Section 3.3.1
 				exts.AddUint16(extensionSCT)
 				exts.AddUint16(0) // empty extension_data
 			}
-		case *EarlyDataExtension:
+		case *extensions.EarlyData:
 			if m.earlyData {
 				// RFC 8446, Section 4.2.10
 				exts.AddUint16(extensionEarlyData)
 				exts.AddUint16(0) // empty extension_data
 			}
-		case *QUICTransportParametersExtension:
+		case *extensions.QUICTransportParameters:
 			if m.quicTransportParameters != nil { // marshal zero-length parameters when present
 				// RFC 9001, Section 8.2
 				exts.AddUint16(extensionQUICTransportParameters)
@@ -320,14 +321,14 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					exts.AddBytes(m.quicTransportParameters)
 				})
 			}
-		case *EncryptedClientHelloExtension:
+		case *extensions.EncryptedClientHello:
 			if len(m.encryptedClientHello) > 0 {
 				exts.AddUint16(extensionEncryptedClientHello)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
 					exts.AddBytes(m.encryptedClientHello)
 				})
 			}
-		case *StatusRequestExtension:
+		case *extensions.StatusRequest:
 			if m.ocspStapling {
 				// RFC 4366, Section 3.6
 				exts.AddUint16(extensionStatusRequest)
@@ -337,7 +338,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					exts.AddUint16(0) // empty request_extensions
 				})
 			}
-		case *SupportedGroupsExtension:
+		case *extensions.SupportedGroups:
 			if len(m.supportedCurves) > 0 {
 				// RFC 4492, sections 5.1.1 and RFC 8446, Section 4.2.7
 				exts.AddUint16(extensionSupportedCurves)
@@ -349,7 +350,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *SignatureAlgorithmsExtension:
+		case *extensions.SignatureAlgorithms:
 			if len(m.supportedSignatureAlgorithms) > 0 {
 				// RFC 5246, Section 7.4.1.4.1
 				exts.AddUint16(extensionSignatureAlgorithms)
@@ -361,7 +362,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *SignatureAlgorithmsCertExtension:
+		case *extensions.SignatureAlgorithmsCert:
 			if len(m.supportedSignatureAlgorithmsCert) > 0 {
 				// RFC 8446, Section 4.2.3
 				exts.AddUint16(extensionSignatureAlgorithmsCert)
@@ -373,7 +374,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *DelegatedCredentialsExtension:
+		case *extensions.DelegatedCredentials:
 			if len(m.supportedSignatureAlgorithmsDC) > 0 {
 				// RFC 9345, Section 4.1.1
 				exts.AddUint16(extensionDelegatedCredentials)
@@ -385,7 +386,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *ALPNExtension:
+		case *extensions.ALPN:
 			if len(m.alpnProtocols) > 0 {
 				// RFC 7301, Section 3.1
 				exts.AddUint16(extensionALPN)
@@ -399,7 +400,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *LegacyALPSExtension:
+		case *extensions.LegacyALPS:
 			if len(m.alpsProtocols) > 0 {
 				exts.AddUint16(extensionLegacyALPS)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
@@ -412,7 +413,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *ALPSExtension:
+		case *extensions.ALPS:
 			if len(m.alpsProtocols) > 0 {
 				exts.AddUint16(extensionALPS)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
@@ -425,7 +426,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *SupportedVersionsExtension:
+		case *extensions.SupportedVersions:
 			if len(m.supportedVersions) > 0 {
 				// RFC 8446, Section 4.2.1
 				exts.AddUint16(extensionSupportedVersions)
@@ -437,7 +438,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *CompressedCertificateExtension:
+		case *extensions.CompressedCertificate:
 			if len(m.supportedCertificateCompressionAlgorithms) > 0 {
 				exts.AddUint16(extensionCompressCertificate)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
@@ -448,7 +449,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *RecordSizeLimitExtension:
+		case *extensions.RecordSizeLimit:
 			if m.limitSupported {
 				// RFC 8449, Section 4
 				exts.AddUint16(extensionRecordSizeLimit)
@@ -456,7 +457,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					exts.AddUint16(m.recordSizeLimit)
 				})
 			}
-		case *CookieExtension:
+		case *extensions.Cookie:
 			if len(m.cookie) > 0 {
 				// RFC 8446, Section 4.2.2
 				exts.AddUint16(extensionCookie)
@@ -466,7 +467,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *KeyShareExtension:
+		case *extensions.KeyShare:
 			if len(m.keyShares) > 0 {
 				// RFC 8446, Section 4.2.8
 				exts.AddUint16(extensionKeyShare)
@@ -481,7 +482,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *PSKModesExtension:
+		case *extensions.PSKModes:
 			if len(m.pskModes) > 0 {
 				// RFC 8446, Section 4.2.9
 				exts.AddUint16(extensionPSKModes)
@@ -491,7 +492,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				})
 			}
-		case *ECHOuterExtension:
+		case *extensions.ECHOuter:
 			if echInner {
 				if len(m.echOuterExts) > 0 {
 					exts.AddUint16(extensionECHOuterExtensions)
@@ -504,7 +505,7 @@ func (m *clientHelloMsg) marshalMsg(echInner bool) ([]byte, error) {
 					})
 				}
 			}
-		case *PreSharedKeyExtension:
+		case *extensions.PreSharedKey:
 			if len(m.pskIdentities) > 0 { // pre_shared_key must be the last extension
 				// RFC 8446, Section 4.2.11
 				exts.AddUint16(extensionPreSharedKey)
@@ -593,10 +594,10 @@ func (m *clientHelloMsg) getUnpaddedLength() int {
 
 	{
 		var extLength int
-		for _, extension := range m.extensionList {
+		for _, extension := range m.exts {
 			switch extension.(type) {
 			case nil:
-			case *ServerNameIndicationExtension:
+			case *extensions.ServerNameIndication:
 				if len(m.serverName) > 0 {
 					extLength += 4
 					// RFC 6066, Section 3
@@ -605,7 +606,7 @@ func (m *clientHelloMsg) getUnpaddedLength() int {
 					extLength += 2
 					extLength += len(m.serverName)
 				}
-			case *StatusRequestExtension:
+			case *extensions.StatusRequest:
 				if m.ocspStapling {
 					extLength += 4
 					// RFC 4366, Section 3.6
@@ -613,65 +614,65 @@ func (m *clientHelloMsg) getUnpaddedLength() int {
 					extLength += 2
 					extLength += 2
 				}
-			case *SupportedGroupsExtension:
+			case *extensions.SupportedGroups:
 				if len(m.supportedCurves) > 0 {
 					extLength += 4
 					// RFC 4492, sections 5.1.1 and RFC 8446, Section 4.2.7
 					extLength += 2
 					extLength += len(m.supportedCurves) * 2
 				}
-			case *SupportedPointsExtension:
+			case *extensions.SupportedPoints:
 				if len(m.supportedPoints) > 0 {
 					extLength += 4
 					// RFC 4492, Section 5.1.2
 					extLength += 1
 					extLength += len(m.supportedPoints)
 				}
-			case *SessionTicketExtension:
+			case *extensions.SessionTicket:
 				if m.ticketSupported {
 					extLength += 4
 					// RFC 5077, Section 3.2
 					extLength += len(m.sessionTicket)
 				}
-			case *SignatureAlgorithmsExtension:
+			case *extensions.SignatureAlgorithms:
 				if len(m.supportedSignatureAlgorithms) > 0 {
 					extLength += 4
 					// RFC 5246, Section 7.4.1.4.1
 					extLength += 2
 					extLength += len(m.supportedSignatureAlgorithms) * 2
 				}
-			case *SignatureAlgorithmsCertExtension:
+			case *extensions.SignatureAlgorithmsCert:
 				if len(m.supportedSignatureAlgorithmsCert) > 0 {
 					extLength += 4
 					// RFC 8446, Section 4.2.3
 					extLength += 2
 					extLength += len(m.supportedSignatureAlgorithmsCert) * 2
 				}
-			case *DelegatedCredentialsExtension:
+			case *extensions.DelegatedCredentials:
 				if len(m.supportedSignatureAlgorithmsDC) > 0 {
 					extLength += 4
 					// RFC 9345, Section 4.1.1
 					extLength += 2
 					extLength += len(m.supportedSignatureAlgorithmsCert) * 2
 				}
-			case *RenegotiationInfoExtension:
+			case *extensions.RenegotiationInfo:
 				if m.secureRenegotiationSupported {
 					extLength += 4
 					// RFC 5746, Section 3.2
 					extLength += 1
 					extLength += len(m.secureRenegotiation)
 				}
-			case *EncryptThenMacExtension:
+			case *extensions.EncryptThenMac:
 				if m.encryptThenMAC {
 					// RFC 7366
 					extLength += 4
 				}
-			case *ExtendedMasterSecretExtension:
+			case *extensions.ExtendedMasterSecret:
 				if m.extendedMasterSecret {
 					extLength += 4
 				}
 				// RFC 7627
-			case *ALPNExtension:
+			case *extensions.ALPN:
 				if len(m.alpnProtocols) > 0 {
 					extLength += 4
 					// RFC 7301, Section 3.1
@@ -681,7 +682,7 @@ func (m *clientHelloMsg) getUnpaddedLength() int {
 						extLength += len(proto)
 					}
 				}
-			case *LegacyALPSExtension, *ALPSExtension:
+			case *extensions.LegacyALPS, *extensions.ALPS:
 				if len(m.alpsProtocols) > 0 {
 					extLength += 4
 
@@ -691,39 +692,39 @@ func (m *clientHelloMsg) getUnpaddedLength() int {
 						extLength += len(proto)
 					}
 				}
-			case *SCTExtension:
+			case *extensions.SCT:
 				if m.scts {
 					extLength += 4
 					// RFC 6962, Section 3.3.1
 				}
-			case *SupportedVersionsExtension:
+			case *extensions.SupportedVersions:
 				if len(m.supportedVersions) > 0 {
 					extLength += 4
 					// RFC 8446, Section 4.2.1
 					extLength += 1
 					extLength += len(m.supportedVersions) * 2
 				}
-			case *CompressedCertificateExtension:
+			case *extensions.CompressedCertificate:
 				if len(m.supportedCertificateCompressionAlgorithms) > 0 {
 					extLength += 4
 
 					extLength += 1
 					extLength += len(m.supportedCertificateCompressionAlgorithms) * 2
 				}
-			case *RecordSizeLimitExtension:
+			case *extensions.RecordSizeLimit:
 				if m.limitSupported {
 					extLength += 4
 					// RFC 8449, Section 4
 					extLength += 2
 				}
-			case *CookieExtension:
+			case *extensions.Cookie:
 				if len(m.cookie) > 0 {
 					extLength += 4
 					// RFC 8446, Section 4.2.2
 					extLength += 2
 					extLength += len(m.cookie)
 				}
-			case *KeyShareExtension:
+			case *extensions.KeyShare:
 				if len(m.keyShares) > 0 {
 					extLength += 4
 					// RFC 8446, Section 4.2.8
@@ -734,31 +735,31 @@ func (m *clientHelloMsg) getUnpaddedLength() int {
 						extLength += len(ks.data)
 					}
 				}
-			case *EarlyDataExtension:
+			case *extensions.EarlyData:
 				if m.earlyData {
 					extLength += 4
 					// RFC 8446, Section 4.2.10
 				}
-			case *PSKModesExtension:
+			case *extensions.PSKModes:
 				if len(m.pskModes) > 0 {
 					extLength += 4
 					// RFC 8446, Section 4.2.9
 					extLength += 1
 					extLength += len(m.pskModes)
 				}
-			case *EncryptedClientHelloExtension:
+			case *extensions.EncryptedClientHello:
 				if len(m.encryptedClientHello) > 0 {
 					extLength += 4
 					extLength += len(m.encryptedClientHello)
 				}
-			case *ECHOuterExtension:
-			case *QUICTransportParametersExtension:
+			case *extensions.ECHOuter:
+			case *extensions.QUICTransportParameters:
 				if m.quicTransportParameters != nil { // marshal zero-length parameters when present
 					extLength += 4
 					// RFC 9001, Section 8.2
 					extLength += len(m.quicTransportParameters)
 				}
-			case *PreSharedKeyExtension:
+			case *extensions.PreSharedKey:
 				if len(m.pskIdentities) > 0 { // pre_shared_key must be the last extension
 					extLength += 4
 					// RFC 8446, Section 4.2.11
@@ -775,7 +776,7 @@ func (m *clientHelloMsg) getUnpaddedLength() int {
 						extLength += len(binder)
 					}
 				}
-			case *PaddingExtension:
+			case *extensions.Padding:
 			default:
 				extLength += 4
 				extLength += extension.Len(typeClientHello, false)
@@ -793,19 +794,19 @@ func (m *clientHelloMsg) getUnpaddedLength() int {
 
 func (m *clientHelloMsg) updatePaddingExtension(length uint16, ok bool) {
 	if !ok {
-		m.extensionList = slices.DeleteFunc(m.extensionList, func(extension Extension) bool {
-			_, ok := extension.(*PaddingExtension)
+		m.exts = slices.DeleteFunc(m.exts, func(extension Extension) bool {
+			_, ok := extension.(*extensions.Padding)
 			return ok
 		})
 		return
 	}
 
 	var seenPadding bool
-	for i, extension := range m.extensionList {
+	for i, extension := range m.exts {
 		switch extension := extension.(type) {
-		case *PaddingExtension:
+		case *extensions.Padding:
 			if seenPadding {
-				m.extensionList[i] = nil
+				m.exts[i] = nil
 			} else {
 				seenPadding = true
 				extension.Length = length
@@ -813,7 +814,7 @@ func (m *clientHelloMsg) updatePaddingExtension(length uint16, ok bool) {
 		}
 	}
 
-	m.extensionList = slices.DeleteFunc(m.extensionList, func(extension Extension) bool {
+	m.exts = slices.DeleteFunc(m.exts, func(extension Extension) bool {
 		return extension == nil
 	})
 }
@@ -826,8 +827,8 @@ func (m *clientHelloMsg) shuffleExtensions() {
 	// - if the m.extensions[i] is a padding/pre_shared_key extension, then it should be the
 	//  last extension in the list and should not be shuffled
 	var shuffleCheck = func(i int) bool {
-		switch m.extensionList[i].(type) {
-		case *ECHOuterExtension, *GREASEExtension, *PaddingExtension, *PreSharedKeyExtension:
+		switch m.exts[i].(type) {
+		case *extensions.ECHOuter, *extensions.GREASE, *extensions.Padding, *extensions.PreSharedKey:
 			return false
 		default:
 			return true
@@ -835,12 +836,12 @@ func (m *clientHelloMsg) shuffleExtensions() {
 	}
 
 	// Shuffle other extensions
-	rand.Crypto.Shuffle(len(m.extensionList), func(i, j int) {
+	rand.Crypto.Shuffle(len(m.exts), func(i, j int) {
 		if !shuffleCheck(i) || !shuffleCheck(j) {
 			return
 		}
 
-		m.extensionList[i], m.extensionList[j] = m.extensionList[j], m.extensionList[i]
+		m.exts[i], m.exts[j] = m.exts[j], m.exts[i]
 	})
 }
 
@@ -851,8 +852,8 @@ func (m *clientHelloMsg) marshalWithoutBinders() ([]byte, error) {
 	var bindersLen int
 
 	if len(m.pskIdentities) > 0 {
-		for _, extension := range m.extensionList {
-			if _, ok := extension.(*PreSharedKeyExtension); ok {
+		for _, extension := range m.exts {
+			if _, ok := extension.(*extensions.PreSharedKey); ok {
 				bindersLen += 2
 				for _, binder := range m.pskBinders {
 					bindersLen += 1
@@ -927,17 +928,17 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 		return true
 	}
 
-	var extensions cryptobyte.String
-	if !s.ReadUint16LengthPrefixed(&extensions) || !s.Empty() {
+	var exts cryptobyte.String
+	if !s.ReadUint16LengthPrefixed(&exts) || !s.Empty() {
 		return false
 	}
 
 	seenExts := make(map[uint16]bool)
-	for !extensions.Empty() {
+	for !exts.Empty() {
 		var extension uint16
 		var extData cryptobyte.String
-		if !extensions.ReadUint16(&extension) ||
-			!extensions.ReadUint16LengthPrefixed(&extData) {
+		if !exts.ReadUint16(&extension) ||
+			!exts.ReadUint16LengthPrefixed(&extData) {
 			return false
 		}
 
@@ -975,7 +976,7 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 					return false
 				}
 			}
-			m.extensionList = append(m.extensionList, &ServerNameIndicationExtension{})
+			m.exts = append(m.exts, &extensions.ServerNameIndication{})
 		case extensionStatusRequest:
 			// RFC 4366, Section 3.6
 			var statusType uint8
@@ -986,7 +987,7 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				return false
 			}
 			m.ocspStapling = statusType == statusTypeOCSP
-			m.extensionList = append(m.extensionList, &StatusRequestExtension{})
+			m.exts = append(m.exts, &extensions.StatusRequest{})
 		case extensionSupportedCurves:
 			// RFC 4492, sections 5.1.1 and RFC 8446, Section 4.2.7
 			var curves cryptobyte.String
@@ -1000,19 +1001,19 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				}
 				m.supportedCurves = append(m.supportedCurves, CurveID(curve))
 			}
-			m.extensionList = append(m.extensionList, &SupportedGroupsExtension{})
+			m.exts = append(m.exts, &extensions.SupportedGroups{})
 		case extensionSupportedPoints:
 			// RFC 4492, Section 5.1.2
 			if !readUint8LengthPrefixed(&extData, &m.supportedPoints) ||
 				len(m.supportedPoints) == 0 {
 				return false
 			}
-			m.extensionList = append(m.extensionList, &SupportedPointsExtension{})
+			m.exts = append(m.exts, &extensions.SupportedPoints{})
 		case extensionSessionTicket:
 			// RFC 5077, Section 3.2
 			m.ticketSupported = true
 			extData.ReadBytes(&m.sessionTicket, len(extData))
-			m.extensionList = append(m.extensionList, &SessionTicketExtension{})
+			m.exts = append(m.exts, &extensions.SessionTicket{})
 		case extensionSignatureAlgorithms:
 			// RFC 5246, Section 7.4.1.4.1
 			var sigAndAlgs cryptobyte.String
@@ -1027,7 +1028,7 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				m.supportedSignatureAlgorithms = append(
 					m.supportedSignatureAlgorithms, SignatureScheme(sigAndAlg))
 			}
-			m.extensionList = append(m.extensionList, &SignatureAlgorithmsExtension{})
+			m.exts = append(m.exts, &extensions.SignatureAlgorithms{})
 		case extensionSignatureAlgorithmsCert:
 			// RFC 8446, Section 4.2.3
 			var sigAndAlgs cryptobyte.String
@@ -1042,7 +1043,7 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				m.supportedSignatureAlgorithmsCert = append(
 					m.supportedSignatureAlgorithmsCert, SignatureScheme(sigAndAlg))
 			}
-			m.extensionList = append(m.extensionList, &SignatureAlgorithmsCertExtension{})
+			m.exts = append(m.exts, &extensions.SignatureAlgorithmsCert{})
 		case extensionDelegatedCredentials:
 			// RFC 9345, Section 4.1.1
 			var sigAndAlgs cryptobyte.String
@@ -1057,22 +1058,22 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				m.supportedSignatureAlgorithmsDC = append(
 					m.supportedSignatureAlgorithmsDC, SignatureScheme(sigAndAlg))
 			}
-			m.extensionList = append(m.extensionList, &DelegatedCredentialsExtension{})
+			m.exts = append(m.exts, &extensions.DelegatedCredentials{})
 		case extensionRenegotiationInfo:
 			// RFC 5746, Section 3.2
 			if !readUint8LengthPrefixed(&extData, &m.secureRenegotiation) {
 				return false
 			}
 			m.secureRenegotiationSupported = true
-			m.extensionList = append(m.extensionList, &RenegotiationInfoExtension{})
+			m.exts = append(m.exts, &extensions.RenegotiationInfo{})
 		case extensionEncryptThenMAC:
 			// RFC 7366
 			m.encryptThenMAC = true
-			m.extensionList = append(m.extensionList, &EncryptThenMacExtension{})
+			m.exts = append(m.exts, &extensions.EncryptThenMac{})
 		case extensionExtendedMasterSecret:
 			// RFC 7627
 			m.extendedMasterSecret = true
-			m.extensionList = append(m.extensionList, &ExtendedMasterSecretExtension{})
+			m.exts = append(m.exts, &extensions.ExtendedMasterSecret{})
 		case extensionALPN:
 			// RFC 7301, Section 3.1
 			var protoList cryptobyte.String
@@ -1086,7 +1087,7 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				}
 				m.alpnProtocols = append(m.alpnProtocols, string(proto))
 			}
-			m.extensionList = append(m.extensionList, &ALPNExtension{})
+			m.exts = append(m.exts, &extensions.ALPN{})
 		case extensionLegacyALPS:
 			var protoList cryptobyte.String
 			if !extData.ReadUint16LengthPrefixed(&protoList) || protoList.Empty() {
@@ -1099,7 +1100,7 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				}
 				m.alpsProtocols = append(m.alpsProtocols, string(proto))
 			}
-			m.extensionList = append(m.extensionList, &LegacyALPSExtension{})
+			m.exts = append(m.exts, &extensions.LegacyALPS{})
 		case extensionALPS:
 			var protoList cryptobyte.String
 			if !extData.ReadUint16LengthPrefixed(&protoList) || protoList.Empty() {
@@ -1112,11 +1113,11 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				}
 				m.alpsProtocols = append(m.alpsProtocols, string(proto))
 			}
-			m.extensionList = append(m.extensionList, &ALPSExtension{})
+			m.exts = append(m.exts, &extensions.ALPS{})
 		case extensionSCT:
 			// RFC 6962, Section 3.3.1
 			m.scts = true
-			m.extensionList = append(m.extensionList, &SCTExtension{})
+			m.exts = append(m.exts, &extensions.SCT{})
 		case extensionCompressCertificate:
 			var compressionList cryptobyte.String
 			if !extData.ReadUint8LengthPrefixed(&compressionList) || compressionList.Empty() {
@@ -1129,14 +1130,14 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				}
 				m.supportedCertificateCompressionAlgorithms = append(m.supportedCertificateCompressionAlgorithms, CertificateCompressionAlgorithm(compression))
 			}
-			m.extensionList = append(m.extensionList, &CompressedCertificateExtension{})
+			m.exts = append(m.exts, &extensions.CompressedCertificate{})
 		case extensionRecordSizeLimit:
 			// RFC 8449, Section 4
 			m.limitSupported = true
 			if !extData.ReadUint16(&m.recordSizeLimit) {
 				return false
 			}
-			m.extensionList = append(m.extensionList, &RecordSizeLimitExtension{})
+			m.exts = append(m.exts, &extensions.RecordSizeLimit{})
 		case extensionSupportedVersions:
 			// RFC 8446, Section 4.2.1
 			var versList cryptobyte.String
@@ -1150,14 +1151,14 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				}
 				m.supportedVersions = append(m.supportedVersions, vers)
 			}
-			m.extensionList = append(m.extensionList, &SupportedVersionsExtension{})
+			m.exts = append(m.exts, &extensions.SupportedVersions{})
 		case extensionCookie:
 			// RFC 8446, Section 4.2.2
 			if !readUint16LengthPrefixed(&extData, &m.cookie) ||
 				len(m.cookie) == 0 {
 				return false
 			}
-			m.extensionList = append(m.extensionList, &CookieExtension{})
+			m.exts = append(m.exts, &extensions.Cookie{})
 		case extensionKeyShare:
 			// RFC 8446, Section 4.2.8
 			var clientShares cryptobyte.String
@@ -1173,26 +1174,26 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				}
 				m.keyShares = append(m.keyShares, ks)
 			}
-			m.extensionList = append(m.extensionList, &KeyShareExtension{})
+			m.exts = append(m.exts, &extensions.KeyShare{})
 		case extensionEarlyData:
 			// RFC 8446, Section 4.2.10
 			m.earlyData = true
-			m.extensionList = append(m.extensionList, &EarlyDataExtension{})
+			m.exts = append(m.exts, &extensions.EarlyData{})
 		case extensionPSKModes:
 			// RFC 8446, Section 4.2.9
 			if !readUint8LengthPrefixed(&extData, &m.pskModes) {
 				return false
 			}
-			m.extensionList = append(m.extensionList, &PSKModesExtension{})
+			m.exts = append(m.exts, &extensions.PSKModes{})
 		case extensionQUICTransportParameters:
 			m.quicTransportParameters = make([]byte, len(extData))
 			if !extData.CopyBytes(m.quicTransportParameters) {
 				return false
 			}
-			m.extensionList = append(m.extensionList, &QUICTransportParametersExtension{})
+			m.exts = append(m.exts, &extensions.QUICTransportParameters{})
 		case extensionPreSharedKey:
 			// RFC 8446, Section 4.2.11
-			if !extensions.Empty() {
+			if !exts.Empty() {
 				return false // pre_shared_key must be the last extension
 			}
 			var identities cryptobyte.String
@@ -1220,36 +1221,36 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				}
 				m.pskBinders = append(m.pskBinders, binder)
 			}
-			m.extensionList = append(m.extensionList, &PreSharedKeyExtension{})
+			m.exts = append(m.exts, &extensions.PreSharedKey{})
 		case extensionEncryptedClientHello:
 			if !extData.ReadBytes(&m.encryptedClientHello, len(extData)) {
 				return false
 			}
-			m.extensionList = append(m.extensionList, &EncryptedClientHelloExtension{})
+			m.exts = append(m.exts, &extensions.EncryptedClientHello{})
 		case extensionECHOuterExtensions:
-			m.extensionList = append(m.extensionList, &ECHOuterExtension{})
+			m.exts = append(m.exts, &extensions.ECHOuter{})
 		case extensionPadding:
-			ext := &PaddingExtension{}
+			ext := &extensions.Padding{}
 			if ok, _ := ext.Unmarshal(typeClientHello, false, extData, nil); !ok {
 				return false
 			}
-			m.extensionList = append(m.extensionList, ext)
+			m.exts = append(m.exts, ext)
 			continue
 		default:
 			var ext Extension
 
 			switch {
-			case IsGREASE(extension):
-				ext = &GREASEExtension{Id: extension}
+			case isGREASE(extension):
+				ext = &extensions.GREASE{Id: extension}
 			default:
-				ext = &UnimplementedExtension{Id: extension}
+				ext = &extensions.Unimplemented{Id: extension}
 			}
 
 			if ok, _ := ext.Unmarshal(typeClientHello, false, extData, nil); !ok {
 				return false
 			}
 
-			m.extensionList = append(m.extensionList, ext)
+			m.exts = append(m.exts, ext)
 			continue
 		}
 
@@ -1302,8 +1303,8 @@ func (m *clientHelloMsg) clone() *clientHelloMsg {
 		encryptedClientHello:                      slices.Clone(m.encryptedClientHello),
 		extensions:                                slices.Clone(m.extensions),
 		echOuterExts:                              slices.Clone(m.echOuterExts),
-		compressedList:                            slices.Clone(m.compressedList),
-		extensionList:                             slices.Clone(m.extensionList),
+		echCompressedExts:                         slices.Clone(m.echCompressedExts),
+		exts:                                      slices.Clone(m.exts),
 	}
 }
 
@@ -1345,17 +1346,17 @@ func (m *serverHelloMsg) marshal() ([]byte, error) {
 	for _, extension := range m.extensions {
 		switch extension.(type) {
 		case nil:
-		case *StatusRequestExtension:
+		case *extensions.StatusRequest:
 			if m.ocspStapling {
 				exts.AddUint16(extensionStatusRequest)
 				exts.AddUint16(0) // empty extension_data
 			}
-		case *SessionTicketExtension:
+		case *extensions.SessionTicket:
 			if m.ticketSupported {
 				exts.AddUint16(extensionSessionTicket)
 				exts.AddUint16(0) // empty extension_data
 			}
-		case *RenegotiationInfoExtension:
+		case *extensions.RenegotiationInfo:
 			if m.secureRenegotiationSupported {
 				exts.AddUint16(extensionRenegotiationInfo)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
@@ -1364,17 +1365,17 @@ func (m *serverHelloMsg) marshal() ([]byte, error) {
 					})
 				})
 			}
-		case *EncryptThenMacExtension:
+		case *extensions.EncryptThenMac:
 			if m.encryptThenMAC {
 				exts.AddUint16(extensionEncryptThenMAC)
 				exts.AddUint16(0) // empty extension_data
 			}
-		case *ExtendedMasterSecretExtension:
+		case *extensions.ExtendedMasterSecret:
 			if m.extendedMasterSecret {
 				exts.AddUint16(extensionExtendedMasterSecret)
 				exts.AddUint16(0) // empty extension_data
 			}
-		case *ALPNExtension:
+		case *extensions.ALPN:
 			if len(m.alpnProtocol) > 0 {
 				exts.AddUint16(extensionALPN)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
@@ -1385,7 +1386,7 @@ func (m *serverHelloMsg) marshal() ([]byte, error) {
 					})
 				})
 			}
-		case *SCTExtension:
+		case *extensions.SCT:
 			if len(m.scts) > 0 {
 				exts.AddUint16(extensionSCT)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
@@ -1398,14 +1399,14 @@ func (m *serverHelloMsg) marshal() ([]byte, error) {
 					})
 				})
 			}
-		case *SupportedVersionsExtension:
+		case *extensions.SupportedVersions:
 			if m.supportedVersion != 0 {
 				exts.AddUint16(extensionSupportedVersions)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
 					exts.AddUint16(m.supportedVersion)
 				})
 			}
-		case *KeyShareExtension:
+		case *extensions.KeyShare:
 			if m.serverShare.group != 0 {
 				exts.AddUint16(extensionKeyShare)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
@@ -1422,14 +1423,14 @@ func (m *serverHelloMsg) marshal() ([]byte, error) {
 					exts.AddUint16(uint16(m.selectedGroup))
 				})
 			}
-		case *PreSharedKeyExtension:
+		case *extensions.PreSharedKey:
 			if m.selectedIdentityPresent {
 				exts.AddUint16(extensionPreSharedKey)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
 					exts.AddUint16(m.selectedIdentity)
 				})
 			}
-		case *RecordSizeLimitExtension:
+		case *extensions.RecordSizeLimit:
 			if m.limitSupported {
 				// RFC 8449, Section 4
 				exts.AddUint16(extensionRecordSizeLimit)
@@ -1437,7 +1438,7 @@ func (m *serverHelloMsg) marshal() ([]byte, error) {
 					exts.AddUint16(m.recordSizeLimit)
 				})
 			}
-		case *CookieExtension:
+		case *extensions.Cookie:
 			if len(m.cookie) > 0 {
 				exts.AddUint16(extensionCookie)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
@@ -1446,7 +1447,7 @@ func (m *serverHelloMsg) marshal() ([]byte, error) {
 					})
 				})
 			}
-		case *SupportedPointsExtension:
+		case *extensions.SupportedPoints:
 			if len(m.supportedPoints) > 0 {
 				exts.AddUint16(extensionSupportedPoints)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
@@ -1455,14 +1456,14 @@ func (m *serverHelloMsg) marshal() ([]byte, error) {
 					})
 				})
 			}
-		case *EncryptedClientHelloExtension:
+		case *extensions.EncryptedClientHello:
 			if len(m.encryptedClientHello) > 0 {
 				exts.AddUint16(extensionEncryptedClientHello)
 				exts.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
 					exts.AddBytes(m.encryptedClientHello)
 				})
 			}
-		case *ServerNameIndicationExtension:
+		case *extensions.ServerNameIndication:
 			if m.serverNameAck {
 				exts.AddUint16(extensionServerName)
 				exts.AddUint16(0)
@@ -1520,17 +1521,17 @@ func (m *serverHelloMsg) unmarshal(data []byte) bool {
 		return true
 	}
 
-	var extensions cryptobyte.String
-	if !s.ReadUint16LengthPrefixed(&extensions) || !s.Empty() {
+	var exts cryptobyte.String
+	if !s.ReadUint16LengthPrefixed(&exts) || !s.Empty() {
 		return false
 	}
 
 	seenExts := make(map[uint16]bool)
-	for !extensions.Empty() {
+	for !exts.Empty() {
 		var extension uint16
 		var extData cryptobyte.String
-		if !extensions.ReadUint16(&extension) ||
-			!extensions.ReadUint16LengthPrefixed(&extData) {
+		if !exts.ReadUint16(&extension) ||
+			!exts.ReadUint16LengthPrefixed(&extData) {
 			return false
 		}
 
@@ -1542,23 +1543,23 @@ func (m *serverHelloMsg) unmarshal(data []byte) bool {
 		switch extension {
 		case extensionStatusRequest:
 			m.ocspStapling = true
-			m.extensions = append(m.extensions, &StatusRequestExtension{})
+			m.extensions = append(m.extensions, &extensions.StatusRequest{})
 		case extensionSessionTicket:
 			m.ticketSupported = true
-			m.extensions = append(m.extensions, &SessionTicketExtension{})
+			m.extensions = append(m.extensions, &extensions.SessionTicket{})
 		case extensionRenegotiationInfo:
 			if !readUint8LengthPrefixed(&extData, &m.secureRenegotiation) {
 				return false
 			}
 			m.secureRenegotiationSupported = true
-			m.extensions = append(m.extensions, &RenegotiationInfoExtension{})
+			m.extensions = append(m.extensions, &extensions.RenegotiationInfo{})
 		case extensionEncryptThenMAC:
 			// RFC 7366
 			m.encryptThenMAC = true
-			m.extensions = append(m.extensions, &EncryptThenMacExtension{})
+			m.extensions = append(m.extensions, &extensions.EncryptThenMac{})
 		case extensionExtendedMasterSecret:
 			m.extendedMasterSecret = true
-			m.extensions = append(m.extensions, &ExtendedMasterSecretExtension{})
+			m.extensions = append(m.extensions, &extensions.ExtendedMasterSecret{})
 		case extensionALPN:
 			var protoList cryptobyte.String
 			if !extData.ReadUint16LengthPrefixed(&protoList) || protoList.Empty() {
@@ -1570,7 +1571,7 @@ func (m *serverHelloMsg) unmarshal(data []byte) bool {
 				return false
 			}
 			m.alpnProtocol = string(proto)
-			m.extensions = append(m.extensions, &ALPNExtension{})
+			m.extensions = append(m.extensions, &extensions.ALPN{})
 		case extensionSCT:
 			var sctList cryptobyte.String
 			if !extData.ReadUint16LengthPrefixed(&sctList) || sctList.Empty() {
@@ -1584,25 +1585,25 @@ func (m *serverHelloMsg) unmarshal(data []byte) bool {
 				}
 				m.scts = append(m.scts, sct)
 			}
-			m.extensions = append(m.extensions, &SCTExtension{})
+			m.extensions = append(m.extensions, &extensions.SCT{})
 		case extensionSupportedVersions:
 			if !extData.ReadUint16(&m.supportedVersion) {
 				return false
 			}
-			m.extensions = append(m.extensions, &SupportedVersionsExtension{})
+			m.extensions = append(m.extensions, &extensions.SupportedVersions{})
 		case extensionRecordSizeLimit:
 			// RFC 8449, Section 4
 			m.limitSupported = true
 			if !extData.ReadUint16(&m.recordSizeLimit) {
 				return false
 			}
-			m.extensions = append(m.extensions, &RecordSizeLimitExtension{})
+			m.extensions = append(m.extensions, &extensions.RecordSizeLimit{})
 		case extensionCookie:
 			if !readUint16LengthPrefixed(&extData, &m.cookie) ||
 				len(m.cookie) == 0 {
 				return false
 			}
-			m.extensions = append(m.extensions, &CookieExtension{})
+			m.extensions = append(m.extensions, &extensions.Cookie{})
 		case extensionKeyShare:
 			// This extension has different formats in SH and HRR, accept either
 			// and let the handshake logic decide. See RFC 8446, Section 4.2.8.
@@ -1616,40 +1617,40 @@ func (m *serverHelloMsg) unmarshal(data []byte) bool {
 					return false
 				}
 			}
-			m.extensions = append(m.extensions, &KeyShareExtension{})
+			m.extensions = append(m.extensions, &extensions.KeyShare{})
 		case extensionPreSharedKey:
 			m.selectedIdentityPresent = true
 			if !extData.ReadUint16(&m.selectedIdentity) {
 				return false
 			}
-			m.extensions = append(m.extensions, &PreSharedKeyExtension{})
+			m.extensions = append(m.extensions, &extensions.PreSharedKey{})
 		case extensionSupportedPoints:
 			// RFC 4492, Section 5.1.2
 			if !readUint8LengthPrefixed(&extData, &m.supportedPoints) ||
 				len(m.supportedPoints) == 0 {
 				return false
 			}
-			m.extensions = append(m.extensions, &SupportedPointsExtension{})
+			m.extensions = append(m.extensions, &extensions.SupportedPoints{})
 		case extensionEncryptedClientHello: // encrypted_client_hello
 			m.encryptedClientHello = make([]byte, len(extData))
 			if !extData.CopyBytes(m.encryptedClientHello) {
 				return false
 			}
-			m.extensions = append(m.extensions, &EncryptedClientHelloExtension{})
+			m.extensions = append(m.extensions, &extensions.EncryptedClientHello{})
 		case extensionServerName:
 			if len(extData) != 0 {
 				return false
 			}
 			m.serverNameAck = true
-			m.extensions = append(m.extensions, &ServerNameIndicationExtension{})
+			m.extensions = append(m.extensions, &extensions.ServerNameIndication{})
 		default:
 			var ext Extension
 
 			switch {
-			case IsGREASE(extension):
-				ext = &GREASEExtension{Id: extension}
+			case isGREASE(extension):
+				ext = &extensions.GREASE{Id: extension}
 			default:
-				ext = &UnimplementedExtension{Id: extension}
+				ext = &extensions.Unimplemented{Id: extension}
 			}
 
 			if ok, _ := ext.Unmarshal(typeServerHello, false, extData, nil); !ok {
@@ -1694,7 +1695,7 @@ func (m *encryptedExtensionsMsg) marshal() ([]byte, error) {
 			for _, extension := range m.extensions {
 				switch extension.(type) {
 				case nil:
-				case *ALPNExtension:
+				case *extensions.ALPN:
 					if len(m.alpnProtocol) > 0 {
 						b.AddUint16(extensionALPN)
 						b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
@@ -1705,21 +1706,21 @@ func (m *encryptedExtensionsMsg) marshal() ([]byte, error) {
 							})
 						})
 					}
-				case *LegacyALPSExtension:
+				case *extensions.LegacyALPS:
 					if m.alps {
 						b.AddUint16(extensionLegacyALPS)
 						b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
 							b.AddBytes([]byte(m.alpnSetting))
 						})
 					}
-				case *ALPSExtension:
+				case *extensions.ALPS:
 					if m.alps {
 						b.AddUint16(extensionALPS)
 						b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
 							b.AddBytes([]byte(m.alpnSetting))
 						})
 					}
-				case *QUICTransportParametersExtension:
+				case *extensions.QUICTransportParameters:
 					if m.quicTransportParameters != nil { // marshal zero-length parameters when present
 						// draft-ietf-quic-tls-32, Section 8.2
 						b.AddUint16(extensionQUICTransportParameters)
@@ -1727,20 +1728,20 @@ func (m *encryptedExtensionsMsg) marshal() ([]byte, error) {
 							b.AddBytes(m.quicTransportParameters)
 						})
 					}
-				case *EarlyDataExtension:
+				case *extensions.EarlyData:
 					if m.earlyData {
 						// RFC 8446, Section 4.2.10
 						b.AddUint16(extensionEarlyData)
 						b.AddUint16(0) // empty extension_data
 					}
-				case *EncryptedClientHelloExtension:
+				case *extensions.EncryptedClientHello:
 					if len(m.echRetryConfigs) > 0 {
 						b.AddUint16(extensionEncryptedClientHello)
 						b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
 							b.AddBytes(m.echRetryConfigs)
 						})
 					}
-				case *RecordSizeLimitExtension:
+				case *extensions.RecordSizeLimit:
 					if m.limitSupported {
 						// RFC 8449, Section 4
 						b.AddUint16(extensionRecordSizeLimit)
@@ -1748,7 +1749,7 @@ func (m *encryptedExtensionsMsg) marshal() ([]byte, error) {
 							exts.AddUint16(m.recordSizeLimit)
 						})
 					}
-				case *ServerNameIndicationExtension:
+				case *extensions.ServerNameIndication:
 					if m.serverNameAck {
 						b.AddUint16(extensionServerName)
 						b.AddUint16(0) // empty extension_data
@@ -1772,18 +1773,18 @@ func (m *encryptedExtensionsMsg) unmarshal(data []byte) bool {
 	*m = encryptedExtensionsMsg{}
 	s := cryptobyte.String(data)
 
-	var extensions cryptobyte.String
+	var exts cryptobyte.String
 	if !s.Skip(4) || // message type and uint24 length field
-		!s.ReadUint16LengthPrefixed(&extensions) || !s.Empty() {
+		!s.ReadUint16LengthPrefixed(&exts) || !s.Empty() {
 		return false
 	}
 
 	seenExts := make(map[uint16]bool)
-	for !extensions.Empty() {
+	for !exts.Empty() {
 		var extension uint16
 		var extData cryptobyte.String
-		if !extensions.ReadUint16(&extension) ||
-			!extensions.ReadUint16LengthPrefixed(&extData) {
+		if !exts.ReadUint16(&extension) ||
+			!exts.ReadUint16LengthPrefixed(&extData) {
 			return false
 		}
 
@@ -1804,53 +1805,53 @@ func (m *encryptedExtensionsMsg) unmarshal(data []byte) bool {
 				return false
 			}
 			m.alpnProtocol = string(proto)
-			m.extensions = append(m.extensions, &ALPNExtension{})
+			m.extensions = append(m.extensions, &extensions.ALPN{})
 		case extensionLegacyALPS:
 			m.alps = true
 			m.alpnSetting = extData
-			m.extensions = append(m.extensions, &LegacyALPSExtension{})
+			m.extensions = append(m.extensions, &extensions.LegacyALPS{})
 			continue
 		case extensionALPS:
 			m.alps = true
 			m.alpnSetting = extData
-			m.extensions = append(m.extensions, &ALPSExtension{})
+			m.extensions = append(m.extensions, &extensions.ALPS{})
 			continue
 		case extensionQUICTransportParameters:
 			m.quicTransportParameters = make([]byte, len(extData))
 			if !extData.CopyBytes(m.quicTransportParameters) {
 				return false
 			}
-			m.extensions = append(m.extensions, &QUICTransportParametersExtension{})
+			m.extensions = append(m.extensions, &extensions.QUICTransportParameters{})
 		case extensionEarlyData:
 			m.earlyData = true
-			m.extensions = append(m.extensions, &EarlyDataExtension{})
+			m.extensions = append(m.extensions, &extensions.EarlyData{})
 		case extensionEncryptedClientHello:
 			m.echRetryConfigs = make([]byte, len(extData))
 			if !extData.CopyBytes(m.echRetryConfigs) {
 				return false
 			}
-			m.extensions = append(m.extensions, &EncryptedClientHelloExtension{})
+			m.extensions = append(m.extensions, &extensions.EncryptedClientHello{})
 		case extensionRecordSizeLimit:
 			// RFC 8449, Section 4
 			m.limitSupported = true
 			if !extData.ReadUint16(&m.recordSizeLimit) {
 				return false
 			}
-			m.extensions = append(m.extensions, &RecordSizeLimitExtension{})
+			m.extensions = append(m.extensions, &extensions.RecordSizeLimit{})
 		case extensionServerName:
 			if len(extData) != 0 {
 				return false
 			}
 			m.serverNameAck = true
-			m.extensions = append(m.extensions, &ServerNameIndicationExtension{})
+			m.extensions = append(m.extensions, &extensions.ServerNameIndication{})
 		default:
 			var ext Extension
 
 			switch {
-			case IsGREASE(extension):
-				ext = &GREASEExtension{Id: extension}
+			case isGREASE(extension):
+				ext = &extensions.GREASE{Id: extension}
 			default:
-				ext = &UnimplementedExtension{Id: extension}
+				ext = &extensions.Unimplemented{Id: extension}
 			}
 
 			if ok, _ := ext.Unmarshal(typeEncryptedExtensions, false, extData, nil); !ok {

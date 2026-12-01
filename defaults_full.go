@@ -4,7 +4,11 @@
 
 package tls
 
-import "slices"
+import (
+	"slices"
+
+	"gitlab.com/go-extension/tls/extensions"
+)
 
 func fullCipherSuites(aesGCMPreferred bool) []uint16 {
 	cipherSuites := supportedCipherSuites(aesGCMPreferred)
@@ -23,85 +27,85 @@ func fullCurvePreferences() []CurveID {
 }
 
 var fullInnerExtensions = []Extension{
-	&ServerNameIndicationExtension{},
-	&SCTExtension{},
-	&EarlyDataExtension{},
-	&QUICTransportParametersExtension{},
-	&EncryptedClientHelloExtension{},
+	&extensions.ServerNameIndication{},
+	&extensions.SCT{},
+	&extensions.EarlyData{},
+	&extensions.QUICTransportParameters{},
+	&extensions.EncryptedClientHello{},
 
-	&ECHOuterExtension{},
+	&extensions.ECHOuter{},
 
-	&PreSharedKeyExtension{},
+	&extensions.PreSharedKey{},
 }
 
 var fullOuterExtensions = []Extension{
-	&ServerNameIndicationExtension{},
-	&SCTExtension{},
-	&EarlyDataExtension{},
-	&QUICTransportParametersExtension{},
-	&EncryptedClientHelloExtension{},
+	&extensions.ServerNameIndication{},
+	&extensions.SCT{},
+	&extensions.EarlyData{},
+	&extensions.QUICTransportParameters{},
+	&extensions.EncryptedClientHello{},
 
-	&StatusRequestExtension{},
-	&SupportedGroupsExtension{},
-	&SignatureAlgorithmsExtension{},
-	&SignatureAlgorithmsCertExtension{},
-	&ALPNExtension{},
-	&SupportedVersionsExtension{},
-	&CookieExtension{},
-	&KeyShareExtension{},
-	&PSKModesExtension{},
-	&ALPSExtension{},
-	&CompressedCertificateExtension{},
-	&DelegatedCredentialsExtension{},
-	&RecordSizeLimitExtension{},
+	&extensions.StatusRequest{},
+	&extensions.SupportedGroups{},
+	&extensions.SignatureAlgorithms{},
+	&extensions.SignatureAlgorithmsCert{},
+	&extensions.ALPN{},
+	&extensions.SupportedVersions{},
+	&extensions.Cookie{},
+	&extensions.KeyShare{},
+	&extensions.PSKModes{},
+	&extensions.ALPS{},
+	&extensions.CompressedCertificate{},
+	&extensions.DelegatedCredentials{},
+	&extensions.RecordSizeLimit{},
 
-	&PaddingExtension{},
+	&extensions.Padding{},
 }
 
 var fullCompressedExtensions = []Extension{
-	&StatusRequestExtension{},
-	&SupportedGroupsExtension{},
-	&SignatureAlgorithmsExtension{},
-	&SignatureAlgorithmsCertExtension{},
-	&ALPNExtension{},
-	&SupportedVersionsExtension{},
-	&CookieExtension{},
-	&KeyShareExtension{},
-	&PSKModesExtension{},
-	&ALPSExtension{},
-	&CompressedCertificateExtension{},
-	&DelegatedCredentialsExtension{},
-	&RecordSizeLimitExtension{},
+	&extensions.StatusRequest{},
+	&extensions.SupportedGroups{},
+	&extensions.SignatureAlgorithms{},
+	&extensions.SignatureAlgorithmsCert{},
+	&extensions.ALPN{},
+	&extensions.SupportedVersions{},
+	&extensions.Cookie{},
+	&extensions.KeyShare{},
+	&extensions.PSKModes{},
+	&extensions.ALPS{},
+	&extensions.CompressedCertificate{},
+	&extensions.DelegatedCredentials{},
+	&extensions.RecordSizeLimit{},
 }
 
 var fullExtensions = []Extension{
-	&ServerNameIndicationExtension{},
-	&SupportedPointsExtension{},
-	&SessionTicketExtension{},
-	&RenegotiationInfoExtension{},
-	&ExtendedMasterSecretExtension{},
-	&EncryptThenMacExtension{},
-	&SCTExtension{},
-	&EarlyDataExtension{},
-	&QUICTransportParametersExtension{},
-	&EncryptedClientHelloExtension{},
+	&extensions.ServerNameIndication{},
+	&extensions.SupportedPoints{},
+	&extensions.SessionTicket{},
+	&extensions.RenegotiationInfo{},
+	&extensions.ExtendedMasterSecret{},
+	&extensions.EncryptThenMac{},
+	&extensions.SCT{},
+	&extensions.EarlyData{},
+	&extensions.QUICTransportParameters{},
+	&extensions.EncryptedClientHello{},
 
-	&StatusRequestExtension{},
-	&SupportedGroupsExtension{},
-	&SignatureAlgorithmsExtension{},
-	&SignatureAlgorithmsCertExtension{},
-	&ALPNExtension{},
-	&SupportedVersionsExtension{},
-	&CookieExtension{},
-	&KeyShareExtension{},
-	&PSKModesExtension{},
-	&ALPSExtension{},
-	&CompressedCertificateExtension{},
-	&DelegatedCredentialsExtension{},
-	&RecordSizeLimitExtension{},
+	&extensions.StatusRequest{},
+	&extensions.SupportedGroups{},
+	&extensions.SignatureAlgorithms{},
+	&extensions.SignatureAlgorithmsCert{},
+	&extensions.ALPN{},
+	&extensions.SupportedVersions{},
+	&extensions.Cookie{},
+	&extensions.KeyShare{},
+	&extensions.PSKModes{},
+	&extensions.ALPS{},
+	&extensions.CompressedCertificate{},
+	&extensions.DelegatedCredentials{},
+	&extensions.RecordSizeLimit{},
 
-	&PaddingExtension{},
-	&PreSharedKeyExtension{},
+	&extensions.Padding{},
+	&extensions.PreSharedKey{},
 }
 
 var fullEncryptedClientHelloConfig = &ECHConfig{

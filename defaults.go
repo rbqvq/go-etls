@@ -6,6 +6,8 @@ package tls
 
 import (
 	"slices"
+
+	"gitlab.com/go-extension/tls/extensions"
 )
 
 // Defaults are collected in this file to allow distributions to more easily patch
@@ -104,71 +106,71 @@ var defaultBehavior = &Behavior{
 }
 
 var defaultInnerExtensions = []Extension{
-	&ServerNameIndicationExtension{},
-	&SCTExtension{},
-	&EarlyDataExtension{},
-	&QUICTransportParametersExtension{},
-	&EncryptedClientHelloExtension{},
+	&extensions.ServerNameIndication{},
+	&extensions.SCT{},
+	&extensions.EarlyData{},
+	&extensions.QUICTransportParameters{},
+	&extensions.EncryptedClientHello{},
 
-	&ECHOuterExtension{},
+	&extensions.ECHOuter{},
 
-	&PreSharedKeyExtension{},
+	&extensions.PreSharedKey{},
 }
 
 var defaultOuterExtensions = []Extension{
-	&ServerNameIndicationExtension{},
-	&SCTExtension{},
-	&EarlyDataExtension{},
-	&QUICTransportParametersExtension{},
-	&EncryptedClientHelloExtension{},
+	&extensions.ServerNameIndication{},
+	&extensions.SCT{},
+	&extensions.EarlyData{},
+	&extensions.QUICTransportParameters{},
+	&extensions.EncryptedClientHello{},
 
-	&StatusRequestExtension{},
-	&SupportedGroupsExtension{},
-	&SignatureAlgorithmsExtension{},
-	&SignatureAlgorithmsCertExtension{},
-	&ALPNExtension{},
-	&SupportedVersionsExtension{},
-	&CookieExtension{},
-	&KeyShareExtension{},
-	&PSKModesExtension{},
+	&extensions.StatusRequest{},
+	&extensions.SupportedGroups{},
+	&extensions.SignatureAlgorithms{},
+	&extensions.SignatureAlgorithmsCert{},
+	&extensions.ALPN{},
+	&extensions.SupportedVersions{},
+	&extensions.Cookie{},
+	&extensions.KeyShare{},
+	&extensions.PSKModes{},
 
-	&PreSharedKeyExtension{},
+	&extensions.PreSharedKey{},
 }
 
 var defaultCompressedExtensions = []Extension{
-	&StatusRequestExtension{},
-	&SupportedGroupsExtension{},
-	&SignatureAlgorithmsExtension{},
-	&SignatureAlgorithmsCertExtension{},
-	&ALPNExtension{},
-	&SupportedVersionsExtension{},
-	&CookieExtension{},
-	&KeyShareExtension{},
-	&PSKModesExtension{},
+	&extensions.StatusRequest{},
+	&extensions.SupportedGroups{},
+	&extensions.SignatureAlgorithms{},
+	&extensions.SignatureAlgorithmsCert{},
+	&extensions.ALPN{},
+	&extensions.SupportedVersions{},
+	&extensions.Cookie{},
+	&extensions.KeyShare{},
+	&extensions.PSKModes{},
 }
 
 var defaultExtensions = []Extension{
-	&ServerNameIndicationExtension{},
-	&SupportedPointsExtension{},
-	&SessionTicketExtension{},
-	&RenegotiationInfoExtension{},
-	&ExtendedMasterSecretExtension{},
-	&SCTExtension{},
-	&EarlyDataExtension{},
-	&QUICTransportParametersExtension{},
-	&EncryptedClientHelloExtension{},
+	&extensions.ServerNameIndication{},
+	&extensions.SupportedPoints{},
+	&extensions.SessionTicket{},
+	&extensions.RenegotiationInfo{},
+	&extensions.ExtendedMasterSecret{},
+	&extensions.SCT{},
+	&extensions.EarlyData{},
+	&extensions.QUICTransportParameters{},
+	&extensions.EncryptedClientHello{},
 
-	&StatusRequestExtension{},
-	&SupportedGroupsExtension{},
-	&SignatureAlgorithmsExtension{},
-	&SignatureAlgorithmsCertExtension{},
-	&ALPNExtension{},
-	&SupportedVersionsExtension{},
-	&CookieExtension{},
-	&KeyShareExtension{},
-	&PSKModesExtension{},
+	&extensions.StatusRequest{},
+	&extensions.SupportedGroups{},
+	&extensions.SignatureAlgorithms{},
+	&extensions.SignatureAlgorithmsCert{},
+	&extensions.ALPN{},
+	&extensions.SupportedVersions{},
+	&extensions.Cookie{},
+	&extensions.KeyShare{},
+	&extensions.PSKModes{},
 
-	&PreSharedKeyExtension{},
+	&extensions.PreSharedKey{},
 }
 
 var defaultEncryptedClientHelloConfig = &ECHConfig{}

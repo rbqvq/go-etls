@@ -508,7 +508,7 @@ func TestServerHelloTrailingMessage(t *testing.T) {
 			c:           srv,
 			ctx:         ctx,
 			clientHello: clientHello,
-			extensions:  clientHello.extensionList,
+			extensions:  clientHello.exts,
 		}
 		if err := hs.processClientHello(); err != nil {
 			testFatal(t, err)

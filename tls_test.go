@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/rogpeppe/go-internal/testenv"
+	"gitlab.com/go-extension/tls/extensions"
 	"golang.org/x/crypto/cryptobyte"
 )
 
@@ -978,7 +979,7 @@ func TestCloneNonFuncFields(t *testing.T) {
 		case "ShuffleExtensions":
 			f.Set(reflect.ValueOf(true))
 		case "Extensions":
-			f.Set(reflect.ValueOf([]Extension{&ServerNameIndicationExtension{}}))
+			f.Set(reflect.ValueOf([]Extension{&extensions.ServerNameIndication{}}))
 		case "KernelOptions", "KernelRX", "KernelRXExpectNoPad":
 			f.Set(reflect.ValueOf(KernelOptions{}))
 		case "mutex", "autoSessionTicketKeys", "sessionTicketKeys":

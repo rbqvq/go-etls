@@ -181,7 +181,7 @@ func keyExchangeForCurveID(id CurveID) (keyExchange, error) {
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
 		}, nil
 	default:
-		if IsGREASE(id) {
+		if isGREASE(id) {
 			return &greaseKeyExchange{id}, nil
 		}
 
