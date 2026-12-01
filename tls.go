@@ -37,13 +37,13 @@ import (
 // at least one certificate or else set GetCertificate.
 func Server(conn net.Conn, config *Config) *Conn {
 	if fn := config.behavior().Transport; fn != nil {
-		fn(conn)
+		fn(conn, ConnectionState{})
 	}
 
 	c := &Conn{
 		conn:           conn,
 		config:         config,
-		extensionState: new(ExtensionState),
+		extensionState: new(extensionState),
 	}
 	c.handshakeFn = c.serverHandshake
 	return c
@@ -55,13 +55,13 @@ func Server(conn net.Conn, config *Config) *Conn {
 // InsecureSkipVerify in the config.
 func Client(conn net.Conn, config *Config) *Conn {
 	if fn := config.behavior().Transport; fn != nil {
-		fn(conn)
+		fn(conn, ConnectionState{})
 	}
 
 	c := &Conn{
 		conn:           conn,
 		config:         config,
-		extensionState: new(ExtensionState),
+		extensionState: new(extensionState),
 		isClient:       true,
 	}
 	c.handshakeFn = c.clientHandshake

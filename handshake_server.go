@@ -19,8 +19,6 @@ import (
 	"io"
 	"slices"
 	"time"
-
-	"gitlab.com/go-extension/tls/extensions"
 )
 
 // serverHandshakeState contains details of a server handshake in progress.
@@ -49,13 +47,15 @@ func (c *Conn) serverHandshake(ctx context.Context) error {
 		return err
 	}
 
+	extensions := c.config.extensions()
+	c.initialExtensions(extensions, 0, 0)
 	if c.vers == VersionTLS13 {
 		hs := serverHandshakeStateTLS13{
 			c:           c,
 			ctx:         ctx,
 			clientHello: clientHello,
 			echContext:  ech,
-			extensions:  clientHello.exts,
+			extensions:  extensions,
 		}
 		return hs.handshake()
 	}
@@ -64,7 +64,7 @@ func (c *Conn) serverHandshake(ctx context.Context) error {
 		c:           c,
 		ctx:         ctx,
 		clientHello: clientHello,
-		extensions:  clientHello.exts,
+		extensions:  extensions,
 	}
 	return hs.handshake()
 }
@@ -177,18 +177,25 @@ func (c *Conn) readClientHello(ctx context.Context) (*clientHelloMsg, *echServer
 	var configForClient *Config
 	originalConfig := c.config
 	if c.config.GetConfigForClient != nil {
-		chi := clientHelloInfo(ctx, c, clientHello)
-		if configForClient, err = c.config.GetConfigForClient(chi); err != nil {
+		configForClient, err = c.config.GetConfigForClient(clientHelloInfo(ctx, c, clientHello))
+		if err != nil {
 			c.sendAlert(alertInternalError)
 			return nil, nil, err
-		} else if configForClient != nil {
+		}
+
+		if configForClient != nil {
 			c.config = configForClient
 		}
 	}
 	c.ticketKeys = originalConfig.ticketKeys(configForClient)
 
 	clientVersions := clientHello.supportedVersions
-	if clientHello.vers >= VersionTLS13 && len(clientVersions) == 0 {
+	if len(clientVersions) != 0 {
+		goto mutualVersion
+	}
+
+	switch {
+	case clientHello.vers >= VersionTLS13:
 		// RFC 8446 4.2.1 indicates when the supported_versions extension is not sent,
 		// compatible servers MUST negotiate TLS 1.2 or earlier if supported, even
 		// if the client legacy version is TLS 1.3 or later.
@@ -196,10 +203,12 @@ func (c *Conn) readClientHello(ctx context.Context) (*clientHelloMsg, *echServer
 		// Since we reject empty extensionSupportedVersions in the client hello unmarshal
 		// finding the supportedVersions empty indicates the extension was not present.
 		clientVersions = supportedVersionsFromMax(VersionTLS12)
-	} else if len(clientVersions) == 0 {
+	default:
 		clientVersions = supportedVersionsFromMax(clientHello.vers)
 	}
-	c.vers, ok = c.config.mutualVersion(roleServer, c.quic != nil, clientVersions)
+
+mutualVersion:
+	c.vers, ok = c.config.mutualVersion(c.quic != nil, clientVersions)
 	if !ok {
 		c.sendAlert(alertProtocolVersion)
 		return nil, nil, fmt.Errorf("tls: client offered only unsupported versions: %x", clientVersions)
@@ -220,37 +229,6 @@ func (c *Conn) readClientHello(ctx context.Context) (*clientHelloMsg, *echServer
 		return nil, nil, errors.New("tls: Encrypted Client Hello cannot be used pre-TLS 1.3")
 	}
 
-	for i, extension := range clientHello.exts {
-		switch extension := extension.(type) {
-		case nil:
-		case *extensions.Unimplemented:
-			for _, ext := range c.config.extensions() {
-				if ext == nil {
-					continue
-				}
-
-				if ext.ExtensionId() != extension.Id {
-					continue
-				}
-
-				ext = ext.Clone()
-				ext.NegotiatedVersion(c.vers)
-
-				ok, err := ext.Unmarshal(typeClientHello, ech != nil, extension.Data, c.extensionState)
-				if !ok {
-					return nil, nil, c.sendAlert(alertDecodeError)
-				}
-				if err != nil {
-					c.sendAlert(alertIllegalParameter)
-					return nil, nil, err
-				}
-
-				clientHello.exts[i] = ext
-				break
-			}
-		}
-	}
-
 	return clientHello, ech, nil
 }
 
@@ -259,10 +237,9 @@ func (hs *serverHandshakeState) processClientHello() error {
 
 	hs.hello = new(serverHelloMsg)
 	hs.hello.vers = c.vers
-	hs.hello.extensions = hs.extensions
+	hs.hello.exts = hs.extensions
 
 	foundCompression := slices.Contains(hs.clientHello.compressionMethods, compressionNone)
-
 	if !foundCompression {
 		c.sendAlert(alertIllegalParameter)
 		return errors.New("tls: client does not support uncompressed connections")
@@ -381,6 +358,10 @@ func (hs *serverHandshakeState) processClientHello() error {
 		}
 	}
 
+	if err := c.dispatchExtensions(typeClientHello, hs.extensions, hs.clientHello.exts); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -419,30 +400,28 @@ func negotiateALPN(serverProtos, clientProtos []string, quic bool) (string, erro
 // supportsECDHE returns whether ECDHE key exchanges can be used with this
 // pre-TLS 1.3 client.
 func supportsECDHE(c *Config, version uint16, supportedCurves []CurveID, supportedPoints []uint8) (bool, error) {
-	supportsCurve := false
-	for _, curve := range supportedCurves {
-		if c.supportsCurve(version, curve) {
-			supportsCurve = true
-			break
-		}
-	}
+	supportsCurve := slices.ContainsFunc(supportedCurves, func(curve CurveID) bool {
+		return c.supportsCurve(version, curve)
+	})
 
 	supportsPointFormat := false
 	offeredNonCompressedFormat := false
 	for _, pointFormat := range supportedPoints {
 		if pointFormat == pointFormatUncompressed {
 			supportsPointFormat = true
-		} else {
-			offeredNonCompressedFormat = true
+			break
 		}
+
+		offeredNonCompressedFormat = true
 	}
 	// Per RFC 8422, Section 5.1.2, if the Supported Point Formats extension is
 	// missing, uncompressed points are supported. If supportedPoints is empty,
 	// the extension must be missing, as an empty extension body is rejected by
 	// the parser. See https://go.dev/issue/49126.
-	if len(supportedPoints) == 0 {
+	switch {
+	case len(supportedPoints) == 0:
 		supportsPointFormat = true
-	} else if offeredNonCompressedFormat && !supportsPointFormat {
+	case offeredNonCompressedFormat && !supportsPointFormat:
 		return false, errors.New("tls: client offered only incompatible point formats")
 	}
 
@@ -496,21 +475,22 @@ func (hs *serverHandshakeState) pickCipherSuite() error {
 }
 
 func (hs *serverHandshakeState) cipherSuiteOk(c *cipherSuite) bool {
-	if c.flags&suiteECDHE != 0 {
-		if !hs.ecdheOk {
+	if hs.c.vers < VersionTLS12 && c.flags&suiteTLS12 != 0 {
+		return false
+	}
+	switch {
+	case c.flags&suiteECDHE != 0:
+		switch {
+		case !hs.ecdheOk:
 			return false
-		}
-		if c.flags&suiteECSign != 0 {
+		case c.flags&suiteECSign != 0:
 			if !hs.ecSignOk {
 				return false
 			}
-		} else if !hs.rsaSignOk {
+		case !hs.rsaSignOk:
 			return false
 		}
-	} else if !hs.rsaDecryptOk {
-		return false
-	}
-	if hs.c.vers < VersionTLS12 && c.flags&suiteTLS12 != 0 {
+	case !hs.rsaDecryptOk:
 		return false
 	}
 	return true
@@ -731,7 +711,7 @@ func (hs *serverHandshakeState) doFullHandshake() error {
 			return unexpectedMessageError(certMsg, msg)
 		}
 
-		if err := c.processCertsFromClient(Certificate{
+		if err := c.processCertsFromClient(&Certificate{
 			Certificate: certMsg.certificates,
 		}); err != nil {
 			return err
@@ -965,7 +945,7 @@ func (hs *serverHandshakeState) sendFinished(out []byte) error {
 
 // processCertsFromClient takes a chain of client certificates either from a
 // certificateMsg message or a certificateMsgTLS13 message and verifies them.
-func (c *Conn) processCertsFromClient(certificate Certificate) error {
+func (c *Conn) processCertsFromClient(certificate *Certificate) error {
 	certificates := certificate.Certificate
 	certs := make([]*x509.Certificate, len(certificates))
 	var err error

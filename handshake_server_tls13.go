@@ -130,7 +130,7 @@ func (hs *serverHandshakeStateTLS13) processClientHello() error {
 	// supported_versions instead. See RFC 8446, sections 4.1.3 and 4.2.1.
 	hs.hello.vers = VersionTLS12
 	hs.hello.supportedVersion = c.vers
-	hs.hello.extensions = hs.extensions
+	hs.hello.exts = hs.extensions
 
 	if len(hs.clientHello.supportedVersions) == 0 {
 		c.sendAlert(alertIllegalParameter)
@@ -164,15 +164,15 @@ func (hs *serverHandshakeStateTLS13) processClientHello() error {
 		return errors.New("tls: TLS 1.3 client supports illegal compression methods")
 	}
 
+	if len(hs.clientHello.secureRenegotiation) != 0 {
+		c.sendAlert(alertHandshakeFailure)
+		return errors.New("tls: initial handshake had non-empty renegotiation extension")
+	}
+
 	hs.hello.random = make([]byte, 32)
 	if _, err := io.ReadFull(c.config.rand(), hs.hello.random); err != nil {
 		c.sendAlert(alertInternalError)
 		return err
-	}
-
-	if len(hs.clientHello.secureRenegotiation) != 0 {
-		c.sendAlert(alertHandshakeFailure)
-		return errors.New("tls: initial handshake had non-empty renegotiation extension")
 	}
 
 	hs.hello.sessionId = hs.clientHello.sessionId
@@ -231,13 +231,11 @@ func (hs *serverHandshakeStateTLS13) processClientHello() error {
 		c.sendAlert(alertHandshakeFailure)
 		return errors.New("tls: no key exchanges supported by both client and server")
 	}
+
 	hasKeyShare := func(group CurveID) bool {
-		for _, ks := range hs.clientHello.keyShares {
-			if ks.group == group {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(hs.clientHello.keyShares, func(keyShare keyShare) bool {
+			return keyShare.group == group
+		})
 	}
 	sort.SliceStable(preferredGroups, func(i, j int) bool {
 		return hasKeyShare(preferredGroups[i]) && !hasKeyShare(preferredGroups[j])
@@ -311,8 +309,8 @@ func (hs *serverHandshakeStateTLS13) processClientHello() error {
 		}
 	}
 
-	hs.maxRecvLimit = maxPlaintext + 1
-	hs.maxSentLimit = maxPlaintext + 1
+	hs.maxRecvLimit = maxPlaintextTLS13
+	hs.maxSentLimit = maxPlaintextTLS13
 	if hs.clientHello.limitSupported {
 		if hs.clientHello.recordSizeLimit < 64 {
 			c.sendAlert(alertIllegalParameter)
@@ -335,13 +333,17 @@ func (hs *serverHandshakeStateTLS13) processClientHello() error {
 			continue
 		}
 
-		if slices.Contains(hs.clientHello.supportedCertificateCompressionAlgorithms, algorithm) {
+		if slices.Contains(hs.clientHello.supportedCompressionAlgorithmsCert, algorithm) {
 			hs.certificateCompressionAlgorithm = algorithm
 			break
 		}
 	}
 
 	c.serverName = hs.clientHello.serverName
+
+	if err := c.dispatchExtensions(typeClientHello, hs.extensions, hs.clientHello.exts); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -443,9 +445,6 @@ func (hs *serverHandshakeStateTLS13) checkForResumption() error {
 		hs.hello.selectedIdentityPresent = true
 		hs.hello.selectedIdentity = uint16(i)
 		hs.sessionState = sessionState
-		if c.quic != nil {
-			c.quic.sessionState = sessionState
-		}
 
 		if !hs.clientHello.earlyData || i != 0 {
 			return nil
@@ -477,7 +476,7 @@ func (hs *serverHandshakeStateTLS13) checkForResumption() error {
 			return err
 		}
 		earlyTrafficSecret := hs.earlySecret.ClientEarlyTrafficSecret(transcript)
-		err = c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelEarly, earlyTrafficSecret, maxPlaintext+1, false)
+		err = c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelEarly, earlyTrafficSecret, maxPlaintextTLS13, false)
 		if err != nil {
 			return err
 		}
@@ -574,6 +573,14 @@ func cloneHash(in hash.Hash, h ehash.Hasher) hash.Hash {
 }
 
 func (hs *serverHandshakeStateTLS13) pickDelegatedCredential() bool {
+	if len(hs.clientHello.supportedSignatureAlgorithmsDC) == 0 {
+		return false
+	}
+
+	if !hasExtension[*extensions.DelegatedCredentials](hs.extensions) {
+		return false
+	}
+
 	for _, delegatedCredential := range hs.cert.DelegatedCredentials {
 		if !isSupportedSignatureAlgorithm(delegatedCredential.Algorithm, hs.clientHello.supportedSignatureAlgorithms) {
 			continue
@@ -610,12 +617,13 @@ func (hs *serverHandshakeStateTLS13) pickCertificate() error {
 	}
 
 	certificate, err := c.config.getCertificate(clientHelloInfo(hs.ctx, c, hs.clientHello))
-	if err != nil {
-		if err == errNoCertificates {
-			c.sendAlert(alertUnrecognizedName)
-		} else {
-			c.sendAlert(alertInternalError)
-		}
+	switch err {
+	case nil:
+	case errNoCertificates:
+		c.sendAlert(alertUnrecognizedName)
+		return err
+	default:
+		c.sendAlert(alertInternalError)
 		return err
 	}
 	hs.cert = certificate
@@ -660,6 +668,11 @@ func (hs *serverHandshakeStateTLS13) doHelloRetryRequest(selectedGroup CurveID) 
 		return nil, errors.New("tls: handshake buffer not empty before HelloRetryRequest")
 	}
 
+	c.didHRR = true
+	if err := c.dispatchExtensions(typeClientHello, hs.extensions, hs.clientHello.exts); err != nil {
+		return nil, err
+	}
+
 	// The first ClientHello gets double-hashed into the transcript upon a
 	// HelloRetryRequest. See RFC 8446, Section 4.4.1.
 	if err := transcriptMsg(hs.clientHello, hs.transcript); err != nil {
@@ -678,7 +691,7 @@ func (hs *serverHandshakeStateTLS13) doHelloRetryRequest(selectedGroup CurveID) 
 		compressionMethod: hs.hello.compressionMethod,
 		supportedVersion:  hs.hello.supportedVersion,
 		selectedGroup:     selectedGroup,
-		extensions:        hs.hello.extensions,
+		exts:              hs.hello.exts,
 	}
 
 	if hs.echContext != nil {
@@ -694,7 +707,7 @@ func (hs *serverHandshakeStateTLS13) doHelloRetryRequest(selectedGroup CurveID) 
 			c.sendAlert(alertInternalError)
 			return nil, err
 		}
-		acceptConfirmation := tls13.ExpandLabel(h, prf, "hrr ech accept confirmation", confTranscript.Sum(nil), 8)
+		acceptConfirmation := tls13.ExpandLabel(h, prf, hrrECHAcceptConfirmationLabel, confTranscript.Sum(nil), 8)
 		helloRetryRequest.encryptedClientHello = acceptConfirmation
 	}
 
@@ -734,7 +747,7 @@ func (hs *serverHandshakeStateTLS13) doHelloRetryRequest(selectedGroup CurveID) 
 			return nil, errors.New("tls: client sent invalid encrypted client hello extension")
 		}
 
-		if echType == outerECHExt && hs.echContext.inner || echType == innerECHExt && !hs.echContext.inner {
+		if (echType == outerECHExt && hs.echContext.inner) || (echType == innerECHExt && !hs.echContext.inner) {
 			c.sendAlert(alertDecodeError)
 			return nil, errors.New("tls: unexpected switch in encrypted client hello extension type")
 		}
@@ -761,32 +774,6 @@ func (hs *serverHandshakeStateTLS13) doHelloRetryRequest(selectedGroup CurveID) 
 		}
 	}
 
-	for _, extension := range clientHello.exts {
-		switch extension := extension.(type) {
-		case nil:
-		case *extensions.Unimplemented:
-			for _, ext := range hs.extensions {
-				if ext == nil {
-					continue
-				}
-
-				if ext.ExtensionId() != extension.Id {
-					continue
-				}
-
-				ok, err := ext.Unmarshal(typeClientHello, hs.echContext != nil, extension.Data, c.extensionState)
-				if !ok {
-					return nil, c.sendAlert(alertDecodeError)
-				}
-				if err != nil {
-					c.sendAlert(alertIllegalParameter)
-					return nil, err
-				}
-				break
-			}
-		}
-	}
-
 	if len(clientHello.keyShares) != 1 {
 		c.sendAlert(alertIllegalParameter)
 		return nil, errors.New("tls: client didn't send one key share in second ClientHello")
@@ -808,7 +795,6 @@ func (hs *serverHandshakeStateTLS13) doHelloRetryRequest(selectedGroup CurveID) 
 		return nil, errors.New("tls: client illegally modified second ClientHello")
 	}
 
-	c.didHRR = true
 	hs.clientHello = clientHello
 	return ks, nil
 }
@@ -883,7 +869,7 @@ func (hs *serverHandshakeStateTLS13) sendServerParameters() error {
 	c := hs.c
 
 	if hs.echContext != nil {
-		copy(hs.hello.random[32-8:], make([]byte, 8))
+		copy(hs.hello.random[24:], make([]byte, 8))
 		echTranscript := cloneHash(hs.transcript, hs.suite.hash)
 		echTranscript.Write(hs.clientHello.original)
 		if err := transcriptMsg(hs.hello, echTranscript); err != nil {
@@ -896,8 +882,8 @@ func (hs *serverHandshakeStateTLS13) sendServerParameters() error {
 			c.sendAlert(alertInternalError)
 			return err
 		}
-		acceptConfirmation := tls13.ExpandLabel(h, prk, "ech accept confirmation", echTranscript.Sum(nil), 8)
-		copy(hs.hello.random[32-8:], acceptConfirmation)
+		acceptConfirmation := tls13.ExpandLabel(h, prk, echAcceptConfirmationLabel, echTranscript.Sum(nil), 8)
+		copy(hs.hello.random[24:], acceptConfirmation)
 	}
 
 	if err := transcriptMsg(hs.clientHello, hs.transcript); err != nil {
@@ -935,10 +921,10 @@ func (hs *serverHandshakeStateTLS13) sendServerParameters() error {
 	}
 
 	encryptedExtensions := new(encryptedExtensionsMsg)
-	encryptedExtensions.extensions = hs.extensions
+	encryptedExtensions.exts = hs.extensions
 	encryptedExtensions.alpnProtocol = c.clientProtocol
 	if hs.usingALPS {
-		encryptedExtensions.alps = true
+		encryptedExtensions.alpnSettingPresent = true
 		encryptedExtensions.alpnSetting = c.serverProtocolSetting
 	}
 	encryptedExtensions.earlyData = hs.earlyData
@@ -1011,10 +997,11 @@ func (hs *serverHandshakeStateTLS13) sendServerCertificate() error {
 	if c.config.ClientAuth != NoClientCert {
 		// Request a client certificate
 		certReq := new(certificateRequestMsgTLS13)
+		certReq.exts = hs.extensions
 		certReq.ocspStapling = true
 		certReq.scts = true
 
-		certReq.supportedCertificateCompressionAlgorithms = c.config.certificateCompressionPreferences()
+		certReq.supportedCompressionAlgorithmsCert = c.config.certificateCompressionPreferences()
 
 		supportedSignatureAlgorithms := slices.DeleteFunc(c.config.signatureAlgorithmsPreferences(c.vers, c.vers), func(s SignatureScheme) bool { return isDisabledSignatureAlgorithm(VersionTLS13, s, false) })
 		certReq.supportedSignatureAlgorithms = supportedSignatureAlgorithms
@@ -1049,10 +1036,11 @@ func (hs *serverHandshakeStateTLS13) sendServerCertificate() error {
 
 	certMsg := new(certificateMsgTLS13)
 
-	certMsg.certificate = *hs.cert
+	certMsg.certificate = hs.cert
 	certMsg.scts = hs.clientHello.scts && len(hs.cert.SignedCertificateTimestamps) > 0
 	certMsg.ocspStapling = hs.clientHello.ocspStapling && len(hs.cert.OCSPStaple) > 0
 	certMsg.delegatedCredential = delegatedCredential
+	certMsg.exts = hs.extensions
 
 	var msg handshakeMessage = certMsg
 	if hs.certificateCompressionAlgorithm != 0 {
@@ -1152,6 +1140,7 @@ func (hs *serverHandshakeStateTLS13) shouldSendSessionTickets() bool {
 
 	// QUIC tickets are sent by QUICConn.SendSessionTicket, not automatically.
 	if hs.c.quic != nil {
+		hs.c.quic.handshakeState = hs
 		return false
 	}
 
@@ -1163,7 +1152,7 @@ func (hs *serverHandshakeStateTLS13) sendSessionTickets() error {
 	c := hs.c
 
 	if hs.earlyData && c.quic == nil {
-		err := transcriptMsg(&endOfEarlyDataMsg{}, hs.transcript)
+		err := transcriptMsg(new(endOfEarlyDataMsg), hs.transcript)
 		if err != nil {
 			return err
 		}
@@ -1188,10 +1177,10 @@ func (hs *serverHandshakeStateTLS13) sendSessionTickets() error {
 		hs.sendTicketOnCompleted = true
 		return nil
 	}
-	return c.sendSessionTicket(hs.sessionState, c.config.maxEarlyData(), nil)
+	return c.sendSessionTicket(hs, c.config.maxEarlyData(), nil)
 }
 
-func (c *Conn) sendSessionTicket(sessionState *SessionState, maxEarlyData uint32, extra [][]byte) error {
+func (c *Conn) sendSessionTicket(hs *serverHandshakeStateTLS13, maxEarlyData uint32, extra [][]byte) error {
 	suite := cipherSuiteTLS13ByID(c.cipherSuite)
 	if suite == nil {
 		return errors.New("tls: internal error: unknown cipher suite")
@@ -1202,12 +1191,13 @@ func (c *Conn) sendSessionTicket(sessionState *SessionState, maxEarlyData uint32
 		nil, suite.hash.Size())
 
 	m := new(newSessionTicketMsgTLS13)
+	m.exts = hs.extensions
 
 	state := c.sessionState()
-	if c.config.ClientAuth != NoClientCert && sessionState != nil {
+	if c.config.ClientAuth != NoClientCert && hs.sessionState != nil {
 		// If this is re-wrapping an old auth, then keep
 		// the original time it was created.
-		state.createdAt = sessionState.createdAt
+		state.createdAt = hs.sessionState.createdAt
 	}
 	state.secret = psk
 	state.Extra = extra
@@ -1219,7 +1209,8 @@ func (c *Conn) sendSessionTicket(sessionState *SessionState, maxEarlyData uint32
 	}
 	state.ageAdd = byteorder.BEUint32(ageAdd)
 
-	if !c.didHRR {
+	earlyData := !c.didHRR && hasExtension[*extensions.EarlyData](hs.extensions)
+	if earlyData {
 		state.EarlyData = maxEarlyData > 0
 		state.maxEarlyData = maxEarlyData
 	}
@@ -1297,33 +1288,17 @@ func (hs *serverHandshakeStateTLS13) readClientParameters() error {
 		return unexpectedMessageError(encryptedExtensions, msg)
 	}
 
-	for _, extension := range encryptedExtensions.extensions {
-		switch extension := extension.(type) {
-		case nil:
-		case *extensions.Unimplemented:
-			for _, ext := range hs.extensions {
-				if ext.ExtensionId() != extension.Id {
-					continue
-				}
-
-				ok, err := ext.Unmarshal(typeEncryptedExtensions, hs.echContext != nil, extension.Data, c.extensionState)
-				if !ok {
-					return c.sendAlert(alertDecodeError)
-				}
-				if err != nil {
-					c.sendAlert(alertIllegalParameter)
-					return err
-				}
-				break
-			}
+	if hs.usingALPS {
+		if !encryptedExtensions.alpnSettingPresent {
+			return c.sendAlert(alertMissingExtension)
 		}
+
+		c.clientProtocolSetting = encryptedExtensions.alpnSetting
 	}
 
-	if !encryptedExtensions.alps {
-		return c.sendAlert(alertMissingExtension)
+	if err := c.dispatchExtensions(typeEncryptedExtensions, hs.extensions, encryptedExtensions.exts); err != nil {
+		return err
 	}
-
-	c.clientProtocolSetting = encryptedExtensions.alpnSetting
 
 	// If we did not request client certificates, at this point we can
 	// precompute the client finished and roll the transcript forward to send
@@ -1419,10 +1394,16 @@ func (hs *serverHandshakeStateTLS13) readClientCertificate() error {
 	case *certificateMsgTLS13:
 		certMsg = msg
 	case *compressedCertificateMsg:
-		if !isSupportedCertificateCompressionAlgorithms(msg.algorithm, hs.certReq.supportedCertificateCompressionAlgorithms) {
-			c.sendAlert(alertIllegalParameter)
-			return errors.New("tls: server selected unsupported algorithm")
+		if len(hs.certReq.supportedCompressionAlgorithmsCert) == 0 {
+			c.sendAlert(alertUnexpectedMessage)
+			return errors.New("tls: client sent a compressed certificate message, but we did not offer")
 		}
+
+		if !isSupportedCertificateCompressionAlgorithms(msg.algorithm, hs.certReq.supportedCompressionAlgorithmsCert) {
+			c.sendAlert(alertIllegalParameter)
+			return errors.New("tls: client selected unsupported algorithm")
+		}
+
 		certMsg, err = msg.decompress()
 		if err != nil {
 			c.sendAlert(alertBadCertificate)
@@ -1431,6 +1412,10 @@ func (hs *serverHandshakeStateTLS13) readClientCertificate() error {
 	default:
 		c.sendAlert(alertUnexpectedMessage)
 		return unexpectedMessageError(certMsg, msg)
+	}
+
+	if err := c.dispatchExtensions(typeCertificate, hs.extensions, certMsg.exts); err != nil {
+		return err
 	}
 
 	if err := c.processCertsFromClient(certMsg.certificate); err != nil {
@@ -1449,7 +1434,7 @@ func (hs *serverHandshakeStateTLS13) readClientCertificate() error {
 		supportedSignatureAlgorithms := hs.certReq.supportedSignatureAlgorithms
 		publicKeySignatureAlgorithms := signatureSchemesForPublicKey(c.vers, publicKey)
 		if len(certMsg.delegatedCredential) != 0 {
-			if len(hs.certReq.supportedSignatureAlgorithmsDC) <= 0 {
+			if len(hs.certReq.supportedSignatureAlgorithmsDC) == 0 {
 				c.sendAlert(alertUnexpectedMessage)
 				return errors.New("tls: client sent an unexpected delegated credential extension")
 			}
@@ -1554,7 +1539,7 @@ func (hs *serverHandshakeStateTLS13) readClientFinished() error {
 	}
 
 	if hs.sendTicketOnCompleted {
-		err := c.sendSessionTicket(hs.sessionState, c.config.maxEarlyData(), nil)
+		err := c.sendSessionTicket(hs, c.config.maxEarlyData(), nil)
 		if err != nil {
 			return err
 		}

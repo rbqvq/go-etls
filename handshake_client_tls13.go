@@ -97,65 +97,8 @@ func (hs *clientHandshakeStateTLS13) handshake() error {
 		}
 	}
 
-	if hs.echContext != nil {
-		confTranscript := cloneHash(hs.echContext.innerTranscript, hs.suite.hash)
-		confTranscript.Write(hs.serverHello.original[:30])
-		confTranscript.Write(make([]byte, 8))
-		confTranscript.Write(hs.serverHello.original[38:])
-		h := hs.suite.hash.New
-		prk, err := hkdf.Extract(h, hs.echContext.innerHello.random, nil)
-		if err != nil {
-			c.sendAlert(alertInternalError)
-			return err
-		}
-		acceptConfirmation := tls13.ExpandLabel(h, prk, "ech accept confirmation", confTranscript.Sum(nil), 8)
-		if subtle.ConstantTimeCompare(acceptConfirmation, hs.serverHello.random[len(hs.serverHello.random)-8:]) == 1 {
-			hs.hello = hs.echContext.innerHello
-			c.serverName = c.config.ServerName
-			hs.transcript = hs.echContext.innerTranscript
-			c.echAccepted = true
-
-			if hs.serverHello.encryptedClientHello != nil {
-				c.sendAlert(alertUnsupportedExtension)
-				return errors.New("tls: unexpected encrypted client hello extension in server hello despite ECH being accepted")
-			}
-
-			if hs.hello.serverName == "" && hs.serverHello.serverNameAck {
-				c.sendAlert(alertUnsupportedExtension)
-				return errors.New("tls: unexpected server_name extension in server hello")
-			}
-
-			hs.extensions = hs.echContext.innerHello.exts
-			for _, extension := range hs.serverHello.extensions {
-				switch extension := extension.(type) {
-				case nil:
-				case *extensions.Unimplemented:
-					for _, ext := range hs.extensions {
-						if ext == nil {
-							continue
-						}
-
-						if ext.ExtensionId() != extension.ExtensionId() {
-							continue
-						}
-
-						ext.NegotiatedVersion(c.vers)
-
-						ok, err := ext.Unmarshal(typeServerHello, true, extension.Data, c.extensionState)
-						if !ok {
-							return c.sendAlert(alertDecodeError)
-						}
-						if err != nil {
-							c.sendAlert(alertIllegalParameter)
-							return err
-						}
-						break
-					}
-				}
-			}
-		} else {
-			hs.echContext.echRejected = true
-		}
+	if err := hs.processECHConfirmation(); err != nil {
+		return err
 	}
 
 	if err := transcriptMsg(hs.serverHello, hs.transcript); err != nil {
@@ -325,73 +268,57 @@ func (hs *clientHandshakeStateTLS13) processHelloRetryRequest() error {
 		return err
 	}
 
-	var isInnerHello bool
+	if hs.hello.earlyData {
+		hs.hello.earlyData = false
+		c.rejectedEarlyData()
+		c.out.cipher = nil
+	}
+
 	hello := hs.hello
-	if hs.echContext != nil {
+	switch {
+	case hs.echContext != nil:
+		if hs.serverHello.encryptedClientHello == nil {
+			hs.echContext.echRejected = true
+			break
+		}
+
 		chHash = hs.echContext.innerTranscript.Sum(nil)
 		hs.echContext.innerTranscript.Reset()
 		hs.echContext.innerTranscript.Write([]byte{typeMessageHash, 0, 0, uint8(len(chHash))})
 		hs.echContext.innerTranscript.Write(chHash)
 
-		if hs.serverHello.encryptedClientHello != nil {
-			if len(hs.serverHello.encryptedClientHello) != 8 {
-				hs.c.sendAlert(alertDecodeError)
-				return errors.New("tls: malformed encrypted client hello extension")
-			}
-
-			confTranscript := cloneHash(hs.echContext.innerTranscript, hs.suite.hash)
-			hrrHello := make([]byte, len(hs.serverHello.original))
-			copy(hrrHello, hs.serverHello.original)
-			hrrHello = bytes.Replace(hrrHello, hs.serverHello.encryptedClientHello, make([]byte, 8), 1)
-			confTranscript.Write(hrrHello)
-			h := hs.suite.hash.New
-			prk, err := hkdf.Extract(h, hs.echContext.innerHello.random, nil)
-			if err != nil {
-				c.sendAlert(alertInternalError)
-				return err
-			}
-			acceptConfirmation := tls13.ExpandLabel(h, prk, "hrr ech accept confirmation", confTranscript.Sum(nil), 8)
-			if subtle.ConstantTimeCompare(acceptConfirmation, hs.serverHello.encryptedClientHello) == 1 {
-				hello = hs.echContext.innerHello
-				c.serverName = c.config.ServerName
-				isInnerHello = true
-				c.echAccepted = true
-
-				hs.extensions = hs.echContext.innerHello.exts
-				for _, extension := range hs.serverHello.extensions {
-					switch extension := extension.(type) {
-					case nil:
-					case *extensions.Unimplemented:
-						for _, ext := range hs.extensions {
-							if ext == nil {
-								continue
-							}
-
-							if ext.ExtensionId() != extension.ExtensionId() {
-								continue
-							}
-
-							ext.NegotiatedVersion(c.vers)
-
-							ok, err := ext.Unmarshal(typeServerHello, true, extension.Data, c.extensionState)
-							if !ok {
-								return c.sendAlert(alertDecodeError)
-							}
-							if err != nil {
-								c.sendAlert(alertIllegalParameter)
-								return err
-							}
-							break
-						}
-					}
-				}
-			}
+		if len(hs.serverHello.encryptedClientHello) != 8 {
+			hs.c.sendAlert(alertDecodeError)
+			return errors.New("tls: malformed encrypted client hello extension")
 		}
+
+		confTranscript := cloneHash(hs.echContext.innerTranscript, hs.suite.hash)
+		hrrHello := make([]byte, len(hs.serverHello.original))
+		copy(hrrHello, hs.serverHello.original)
+		hrrHello = bytes.Replace(hrrHello, hs.serverHello.encryptedClientHello, make([]byte, 8), 1)
+		confTranscript.Write(hrrHello)
+		h := hs.suite.hash.New
+		prk, err := hkdf.Extract(h, hs.echContext.innerHello.random, nil)
+		if err != nil {
+			c.sendAlert(alertInternalError)
+			return err
+		}
+
+		acceptConfirmation := tls13.ExpandLabel(h, prk, hrrECHAcceptConfirmationLabel, confTranscript.Sum(nil), 8)
+		if subtle.ConstantTimeCompare(acceptConfirmation, hs.serverHello.encryptedClientHello) != 1 {
+			hs.echContext.echRejected = true
+			break
+		}
+
+		hello = hs.echContext.innerHello
+		c.serverName = c.config.ServerName
+		c.echAccepted = true
+		hs.extensions = hs.echContext.innerHello.exts
 
 		if err := transcriptMsg(hs.serverHello, hs.echContext.innerTranscript); err != nil {
 			return err
 		}
-	} else if hs.serverHello.encryptedClientHello != nil {
+	case hs.serverHello.encryptedClientHello != nil:
 		// Unsolicited ECH extension should be rejected
 		c.sendAlert(alertUnsupportedExtension)
 		return errors.New("tls: unexpected encrypted client hello extension in serverHello")
@@ -446,10 +373,9 @@ func (hs *clientHandshakeStateTLS13) processHelloRetryRequest() error {
 		hello.keyShares = []keyShare{ks}
 	}
 
-	if hello.earlyData {
-		hello.earlyData = false
-		c.rejectedEarlyData()
-		c.out.cipher = nil
+	c.didHRR = true
+	if err := c.dispatchExtensions(typeServerHello, hs.extensions, hs.serverHello.exts); err != nil {
+		return err
 	}
 
 	if hs.session != nil {
@@ -492,11 +418,8 @@ setup_hello:
 	}
 
 setup_ech:
-	if isInnerHello {
-		// Any extensions which have changed in hello, but are mirrored in the
-		// outer hello and compressed, need to be copied to the outer hello, so
-		// they can be properly decompressed by the server.
-		hs.hello.pskBinders = hello.pskBinders
+	switch c.echAccepted {
+	case true:
 		hs.echContext.innerHello = hello
 		if err := transcriptMsg(hs.echContext.innerHello, hs.echContext.innerTranscript); err != nil {
 			return err
@@ -505,7 +428,7 @@ setup_ech:
 		if err := c.config.computeAndUpdateOuterECHExtension(hs.hello, hs.echContext.innerHello, hs.echContext, false); err != nil {
 			return err
 		}
-	} else {
+	default:
 		hs.hello = hello
 	}
 
@@ -526,39 +449,51 @@ setup_ech:
 	}
 	hs.serverHello = serverHello
 
-	for _, extension := range serverHello.extensions {
-		switch extension := extension.(type) {
-		case nil:
-		case *extensions.Unimplemented:
-			for _, ext := range hs.hello.exts {
-				if ext == nil {
-					continue
-				}
+	return hs.checkServerHelloOrHRR()
+}
 
-				if ext.ExtensionId() != extension.ExtensionId() {
-					continue
-				}
-
-				ext.NegotiatedVersion(c.vers)
-
-				ok, err := ext.Unmarshal(typeServerHello, false, extension.Data, c.extensionState)
-				if !ok {
-					return c.sendAlert(alertDecodeError)
-				}
-				if err != nil {
-					c.sendAlert(alertIllegalParameter)
-					return err
-				}
-				break
-			}
-		}
+func (hs *clientHandshakeStateTLS13) processECHConfirmation() error {
+	if hs.echContext == nil {
+		return nil
 	}
 
-	if err := hs.checkServerHelloOrHRR(); err != nil {
+	// A HelloRetryRequest that does not confirm ECH rejects ECH for the
+	// remainder of the handshake. In particular, a final ServerHello cannot
+	// accept ECH after an unconfirmed retry.
+	if hs.echContext.echRejected {
+		return nil
+	}
+
+	c := hs.c
+
+	confTranscript := cloneHash(hs.echContext.innerTranscript, hs.suite.hash)
+	confTranscript.Write(hs.serverHello.original[:30])
+	confTranscript.Write(make([]byte, 8))
+	confTranscript.Write(hs.serverHello.original[38:])
+	h := hs.suite.hash.New
+	prk, err := hkdf.Extract(h, hs.echContext.innerHello.random, nil)
+	if err != nil {
+		c.sendAlert(alertInternalError)
 		return err
 	}
 
-	c.didHRR = true
+	acceptConfirmation := tls13.ExpandLabel(h, prk, echAcceptConfirmationLabel, confTranscript.Sum(nil), 8)
+	if subtle.ConstantTimeCompare(acceptConfirmation, hs.serverHello.random[24:]) == 1 {
+		hs.hello = hs.echContext.innerHello
+		hs.transcript = hs.echContext.innerTranscript
+		hs.extensions = hs.echContext.innerHello.exts
+		c.serverName = c.config.ServerName
+		c.echAccepted = true
+		return nil
+	}
+
+	// If the server rejected ECH after accepting it in a HelloRetryRequest, the client must abort the handshake.
+	if c.echAccepted {
+		c.sendAlert(alertIllegalParameter)
+		return errors.New("tls: server rejected ECH after accepting it in HelloRetryRequest")
+	}
+
+	hs.echContext.echRejected = true
 	return nil
 }
 
@@ -573,6 +508,16 @@ func (hs *clientHandshakeStateTLS13) processServerHello() error {
 	if len(hs.serverHello.cookie) != 0 {
 		c.sendAlert(alertUnsupportedExtension)
 		return errors.New("tls: server sent a cookie in a normal ServerHello")
+	}
+
+	if hs.serverHello.encryptedClientHello != nil {
+		c.sendAlert(alertUnsupportedExtension)
+		return errors.New("tls: unexpected encrypted client hello extension in server hello")
+	}
+
+	if hs.serverHello.serverNameAck {
+		c.sendAlert(alertUnsupportedExtension)
+		return errors.New("tls: unexpected server_name extension in server hello")
 	}
 
 	if hs.serverHello.selectedGroup != 0 {
@@ -594,6 +539,10 @@ func (hs *clientHandshakeStateTLS13) processServerHello() error {
 	}) {
 		c.sendAlert(alertIllegalParameter)
 		return errors.New("tls: server selected unsupported group")
+	}
+
+	if err := c.dispatchExtensions(typeServerHello, hs.extensions, hs.serverHello.exts); err != nil {
+		return err
 	}
 
 	if !hs.serverHello.selectedIdentityPresent {
@@ -653,10 +602,10 @@ func (hs *clientHandshakeStateTLS13) establishHandshakeKeys() error {
 	hs.handshakeSecret = clientSecret
 	if !hs.hello.earlyData {
 		// Ensure we have a handshake secret if we not offer Early Data.
-		c.setWriteTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, hs.handshakeSecret, maxPlaintext+1)
+		c.setWriteTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, hs.handshakeSecret, maxPlaintextTLS13)
 	}
 	serverSecret := handshakeSecret.ServerHandshakeTrafficSecret(hs.transcript)
-	if err := c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, serverSecret, maxPlaintext+1, false); err != nil {
+	if err := c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, serverSecret, maxPlaintextTLS13, false); err != nil {
 		return err
 	}
 
@@ -691,30 +640,9 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 		return unexpectedMessageError(encryptedExtensions, msg)
 	}
 
-	for _, extension := range encryptedExtensions.extensions {
-		switch extension := extension.(type) {
-		case nil:
-		case *extensions.Unimplemented:
-			for _, ext := range hs.extensions {
-				if ext == nil {
-					continue
-				}
-
-				if ext.ExtensionId() != extension.ExtensionId() {
-					continue
-				}
-
-				ok, err := ext.Unmarshal(typeEncryptedExtensions, c.echAccepted, extension.Data, c.extensionState)
-				if !ok {
-					return c.sendAlert(alertDecodeError)
-				}
-				if err != nil {
-					c.sendAlert(alertIllegalParameter)
-					return err
-				}
-				break
-			}
-		}
+	if hs.hello.serverName == "" && encryptedExtensions.serverNameAck {
+		c.sendAlert(alertUnsupportedExtension)
+		return errors.New("tls: server sent an unexpected server_name extension")
 	}
 
 	if err := checkALPN(hs.hello.alpnProtocols, encryptedExtensions.alpnProtocol, c.quic != nil); err != nil {
@@ -741,15 +669,15 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 		}
 	}
 
-	hs.maxRecvLimit = maxPlaintext + 1
-	hs.maxSentLimit = maxPlaintext + 1
+	hs.maxRecvLimit = maxPlaintextTLS13
+	hs.maxSentLimit = maxPlaintextTLS13
 	if encryptedExtensions.limitSupported {
 		if !hs.hello.limitSupported {
 			c.sendAlert(alertIllegalParameter)
 			return errors.New("tls: server sent unexpected record-size-limit")
 		}
 
-		if encryptedExtensions.recordSizeLimit < 64 || encryptedExtensions.recordSizeLimit > maxPlaintext+1 {
+		if encryptedExtensions.recordSizeLimit < 64 || encryptedExtensions.recordSizeLimit > maxPlaintextTLS13 {
 			c.sendAlert(alertIllegalParameter)
 			return errors.New("tls: server sent an invalid record size limit")
 		}
@@ -783,7 +711,7 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 		hs.earlyData = true
 	}
 
-	if encryptedExtensions.alps {
+	if encryptedExtensions.alpnSettingPresent {
 		if hs.earlyData {
 			c.sendAlert(alertUnsupportedExtension)
 			return errors.New("tls: server sent application settings in early handshake")
@@ -798,12 +726,17 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 		c.serverProtocolSetting = encryptedExtensions.alpnSetting
 	}
 	if hs.echContext != nil {
-		if hs.echContext.echRejected {
+		switch {
+		case hs.echContext.echRejected:
 			hs.echContext.retryConfigs = encryptedExtensions.echRetryConfigs
-		} else if encryptedExtensions.echRetryConfigs != nil {
+		case encryptedExtensions.echRetryConfigs != nil:
 			c.sendAlert(alertUnsupportedExtension)
 			return errors.New("tls: server sent encrypted client hello retry configs after accepting encrypted client hello")
 		}
+	}
+
+	if err := c.dispatchExtensions(typeEncryptedExtensions, hs.extensions, encryptedExtensions.exts); err != nil {
+		return err
 	}
 
 	return nil
@@ -885,6 +818,10 @@ func (hs *clientHandshakeStateTLS13) readServerCertificate() error {
 	if ok {
 		hs.certReq = certReq
 
+		if err := c.dispatchExtensions(typeCertificateRequest, hs.extensions, certReq.exts); err != nil {
+			return err
+		}
+
 		msg, err = c.readHandshake(hs.transcript)
 		if err != nil {
 			return err
@@ -896,10 +833,16 @@ func (hs *clientHandshakeStateTLS13) readServerCertificate() error {
 	case *certificateMsgTLS13:
 		certMsg = msg
 	case *compressedCertificateMsg:
-		if !isSupportedCertificateCompressionAlgorithms(msg.algorithm, hs.hello.supportedCertificateCompressionAlgorithms) {
+		if len(hs.hello.supportedCompressionAlgorithmsCert) == 0 {
+			c.sendAlert(alertUnexpectedMessage)
+			return errors.New("tls: server sent a compressed certificate message, but we did not offer")
+		}
+
+		if !isSupportedCertificateCompressionAlgorithms(msg.algorithm, hs.hello.supportedCompressionAlgorithmsCert) {
 			c.sendAlert(alertIllegalParameter)
 			return errors.New("tls: server selected unsupported algorithm")
 		}
+
 		certMsg, err = msg.decompress()
 		if err != nil {
 			c.sendAlert(alertBadCertificate)
@@ -915,6 +858,10 @@ func (hs *clientHandshakeStateTLS13) readServerCertificate() error {
 		return errors.New("tls: received empty certificates message")
 	}
 
+	if err := c.dispatchExtensions(typeCertificate, hs.extensions, certMsg.exts); err != nil {
+		return err
+	}
+
 	c.scts = certMsg.certificate.SignedCertificateTimestamps
 	c.ocspResponse = certMsg.certificate.OCSPStaple
 
@@ -926,7 +873,7 @@ func (hs *clientHandshakeStateTLS13) readServerCertificate() error {
 	supportedSignatureAlgorithms := slices.DeleteFunc(slices.Clone(hs.hello.supportedSignatureAlgorithms), func(s SignatureScheme) bool { return isDisabledSignatureAlgorithm(VersionTLS13, s, false) })
 	publicKeySignatureAlgorithms := signatureSchemesForPublicKey(c.vers, publicKey)
 	if len(certMsg.delegatedCredential) != 0 {
-		if len(hs.hello.supportedSignatureAlgorithmsDC) <= 0 {
+		if len(hs.hello.supportedSignatureAlgorithmsDC) == 0 {
 			c.sendAlert(alertUnexpectedMessage)
 			return errors.New("tls: server sent an unexpected delegated credential extension")
 		}
@@ -1079,7 +1026,7 @@ func (hs *clientHandshakeStateTLS13) sendClientParameters() error {
 
 	encryptedExtensions := new(encryptedExtensionsMsg)
 	encryptedExtensions.alpnSetting = clientProtocolSetting
-	encryptedExtensions.extensions = hs.extensions
+	encryptedExtensions.exts = hs.extensions
 
 	if _, err := hs.c.writeHandshakeRecord(encryptedExtensions, hs.transcript); err != nil {
 		return err
@@ -1091,6 +1038,14 @@ func (hs *clientHandshakeStateTLS13) sendClientParameters() error {
 
 func (hs *clientHandshakeStateTLS13) pickDelegatedCredential(cert *Certificate) *DelegatedCredential {
 	if len(cert.Certificate) == 0 {
+		return nil
+	}
+
+	if len(hs.certReq.supportedSignatureAlgorithmsDC) == 0 {
+		return nil
+	}
+
+	if !hasExtension[*extensions.DelegatedCredentials](hs.extensions) {
 		return nil
 	}
 
@@ -1146,7 +1101,7 @@ func (hs *clientHandshakeStateTLS13) sendClientCertificate() error {
 			continue
 		}
 
-		if slices.Contains(hs.certReq.supportedCertificateCompressionAlgorithms, algorithm) {
+		if slices.Contains(hs.certReq.supportedCompressionAlgorithmsCert, algorithm) {
 			certificateCompressionAlgorithm = algorithm
 			break
 		}
@@ -1164,10 +1119,11 @@ func (hs *clientHandshakeStateTLS13) sendClientCertificate() error {
 
 	certMsg := new(certificateMsgTLS13)
 
-	certMsg.certificate = *cert
+	certMsg.certificate = cert
 	certMsg.scts = hs.certReq.scts && len(cert.SignedCertificateTimestamps) > 0
 	certMsg.ocspStapling = hs.certReq.ocspStapling && len(cert.OCSPStaple) > 0
 	certMsg.delegatedCredential = delegatedCredential
+	certMsg.exts = hs.extensions
 
 	var msg handshakeMessage = certMsg
 	if certificateCompressionAlgorithm != 0 {
@@ -1237,7 +1193,7 @@ func (hs *clientHandshakeStateTLS13) sendClientEndOfEarly() error {
 		return nil
 	}
 
-	if _, err := hs.c.writeHandshakeRecord(&endOfEarlyDataMsg{}, hs.transcript); err != nil {
+	if _, err := hs.c.writeHandshakeRecord(new(endOfEarlyDataMsg), hs.transcript); err != nil {
 		return err
 	}
 

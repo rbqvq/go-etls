@@ -5,6 +5,7 @@
 package tls
 
 import (
+	"fmt"
 	"io"
 	"reflect"
 	"slices"
@@ -50,36 +51,44 @@ func (config *ECHConfig) Clone() *ECHConfig {
 	}
 }
 
-func (config *ECHConfig) innerExtensions() []Extension {
-	if config.InnerExtensions != nil {
-		return config.InnerExtensions
+func (c *Config) echInnerExtensions() []Extension {
+	config := c.clientECHConfig()
+	switch {
+	case config.InnerExtensions != nil:
+		return cloneExtensions(config.InnerExtensions)
+	case c.Defaults.AllSupportedExtensions:
+		return fullInnerExtensions()
+	default:
+		return defaultInnerExtensions()
 	}
-
-	return defaultInnerExtensions
 }
 
-func (config *ECHConfig) outerExtensions() []Extension {
-	if config.OuterExtensions != nil {
-		return config.OuterExtensions
+func (c *Config) echOuterExtensions() []Extension {
+	config := c.clientECHConfig()
+	switch {
+	case config.OuterExtensions != nil:
+		return cloneExtensions(config.OuterExtensions)
+	case c.Defaults.AllSupportedExtensions:
+		return fullOuterExtensions()
+	default:
+		return defaultOuterExtensions()
 	}
-
-	return defaultOuterExtensions
 }
 
-func (config *ECHConfig) compressedExtensions() []Extension {
-	if config.CompressedExtensions != nil {
-		return config.CompressedExtensions
+func (c *Config) echCompressedExtensions() []Extension {
+	config := c.clientECHConfig()
+	switch {
+	case config.CompressedExtensions != nil:
+		return cloneExtensions(config.CompressedExtensions)
+	case c.Defaults.AllSupportedExtensions:
+		return fullCompressedExtensions()
+	default:
+		return defaultCompressedExtensions()
 	}
-
-	return defaultCompressedExtensions
 }
 
 func generateOuterPSK(rand io.Reader, outer, inner *clientHelloMsg) error {
-	hasOuterPSK := func(ext Extension) bool {
-		_, ok := ext.(*extensions.PreSharedKey)
-		return ok
-	}
-	if inner.pskIdentities == nil || inner.pskBinders == nil || !slices.ContainsFunc(outer.exts, hasOuterPSK) {
+	if inner.pskIdentities == nil || inner.pskBinders == nil || !hasExtension[*extensions.PreSharedKey](outer.exts) {
 		outer.pskIdentities = nil
 		outer.pskBinders = nil
 		return nil
@@ -110,8 +119,8 @@ func generateOuterPSK(rand io.Reader, outer, inner *clientHelloMsg) error {
 	return nil
 }
 
-func (config *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg) error {
-	if !inner.echInner() {
+func (c *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg) error {
+	if !inner.isInnerHello() {
 		return nil
 	}
 
@@ -121,7 +130,7 @@ func (config *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg
 	outer.keyShares = inner.keyShares // HRR
 	outer.pskModes = inner.pskModes
 	outer.earlyData = inner.earlyData
-	if err := generateOuterPSK(config.rand(), outer, inner); err != nil {
+	if err := generateOuterPSK(c.rand(), outer, inner); err != nil {
 		return err
 	}
 
@@ -130,41 +139,38 @@ func (config *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg
 		return nil
 	}
 
-	compressed := slices.Clone(config.echConfig().compressedExtensions())
-
+	compressed := c.echCompressedExtensions()
 	exts := make([]Extension, 0, len(inner.exts)+len(compressed))
 	echCompressedExts := make([]Extension, 0, len(compressed))
-	for _, extension := range inner.exts {
-		exts = append(exts, extension)
+	for i := range inner.exts {
+		exts = append(exts, inner.exts[i])
 
-		if _, ok := extension.(*extensions.ECHOuter); !ok {
+		if !isExtension[*extensions.ECHOuter](inner.exts[i]) {
 			continue
 		}
 
-		for _, ext := range outer.exts {
-			if ext == nil {
-				continue
-			}
-
-			for i, extension := range compressed {
-				switch extension.(type) {
-				case nil,
-					*extensions.EncryptedClientHello,
+		for j := range outer.exts {
+			for i := range compressed {
+				switch compressed[i].(type) {
+				case *extensions.EncryptedClientHello,
 					*extensions.ECHOuter,
-					*extensions.Padding:
+					*extensions.Padding,
+					*extensions.PreSharedKey:
+					// RFC 9849
+					return fmt.Errorf("tls: invalid compressed extension %T", compressed[i])
+				}
+
+				if reflect.TypeOf(outer.exts[j]) != reflect.TypeOf(compressed[i]) {
 					continue
 				}
 
-				if reflect.TypeOf(ext) != reflect.TypeOf(extension) {
-					continue
-				}
-
-				exts = append(exts, ext)
-				echCompressedExts = append(echCompressedExts, ext)
+				exts = append(exts, outer.exts[j])
+				echCompressedExts = append(echCompressedExts, outer.exts[j])
 				compressed = slices.Delete(compressed, i, i+1)
 				break
 			}
 
+			// If there are no more extensions to compress, break out of the loop
 			if len(compressed) <= 0 {
 				break
 			}

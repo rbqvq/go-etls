@@ -6,7 +6,7 @@ require (
 	github.com/RyuaNerin/go-krypto v1.3.0
 	github.com/blang/semver/v4 v4.0.0
 	github.com/dgryski/go-camellia v0.0.0-20191119043421-69a8a13fb23d
-	github.com/emmansun/gmsm v0.45.4
+	github.com/emmansun/gmsm v0.45.5
 	github.com/klauspost/compress v1.20.5
 	github.com/molecule-man/go-brrr v1.3.1
 	github.com/pmorjan/kmod v1.1.1

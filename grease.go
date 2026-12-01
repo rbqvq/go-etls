@@ -41,3 +41,13 @@ func isGREASE[T ~uint16](v T) bool {
 func GREASE[T ~uint16](v T) bool {
 	return isGREASE(v)
 }
+
+func (c *Config) setGREASE[T ~uint16](s []T) {
+	for i := range s {
+		if !isGREASE(s[i]) {
+			continue
+		}
+
+		s[i] = c.GREASE[T]()
+	}
+}

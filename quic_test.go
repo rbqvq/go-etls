@@ -181,6 +181,12 @@ func TestQUICConnection(t *testing.T) {
 		t.Fatalf("error during connection handshake: %v", err)
 	}
 
+	for _, c := range []*Conn{cli.conn.conn, srv.conn.conn} {
+		if c.in.cipher != nil || c.out.cipher != nil {
+			t.Errorf("QUIC connection derived TLS record protection keys")
+		}
+	}
+
 	if _, ok := cli.readSecret[QUICEncryptionLevelHandshake]; !ok {
 		t.Errorf("client has no Handshake secret")
 	}
@@ -689,12 +695,10 @@ func TestQUICEarlyData(t *testing.T) {
 	clientConfig.TLSConfig.MinVersion = VersionTLS13
 	clientConfig.TLSConfig.ClientSessionCache = NewLRUClientSessionCache(1)
 	clientConfig.TLSConfig.NextProtos = []string{"h3"}
-	clientConfig.TLSConfig.AllowEarlyData = true
 
 	serverConfig := &QUICConfig{TLSConfig: testConfigServer.Clone()}
 	serverConfig.TLSConfig.MinVersion = VersionTLS13
 	serverConfig.TLSConfig.NextProtos = []string{"h3"}
-	serverConfig.TLSConfig.AllowEarlyData = true
 
 	cli := newTestQUICClient(t, clientConfig)
 	cli.conn.SetTransportParameters(nil)
@@ -753,13 +757,11 @@ func testQUICEarlyDataDeclined(t *testing.T, server bool) {
 	clientConfig.TLSConfig.MinVersion = VersionTLS13
 	clientConfig.TLSConfig.ClientSessionCache = NewLRUClientSessionCache(1)
 	clientConfig.TLSConfig.NextProtos = []string{"h3"}
-	clientConfig.TLSConfig.AllowEarlyData = true
 
 	serverConfig := &QUICConfig{TLSConfig: testConfigServer.Clone()}
 	serverConfig.EnableSessionEvents = true
 	serverConfig.TLSConfig.MinVersion = VersionTLS13
 	serverConfig.TLSConfig.NextProtos = []string{"h3"}
-	serverConfig.TLSConfig.AllowEarlyData = true
 
 	cli := newTestQUICClient(t, clientConfig)
 	cli.conn.SetTransportParameters(nil)

@@ -95,7 +95,7 @@ func (hc *halfConn) kernelCipher(cipherSuite uint16, isRX bool) kernelCrypto {
 			return nil
 		}
 
-		if hc.limit < maxPlaintext+1 {
+		if hc.limit < maxPlaintextTLS13 {
 			return nil
 		}
 

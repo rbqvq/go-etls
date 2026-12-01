@@ -28,7 +28,7 @@ func EarlyClient(config *Config) (*Conn, error) {
 
 	c := &Conn{
 		config:         config,
-		extensionState: new(ExtensionState),
+		extensionState: new(extensionState),
 		isClient:       true,
 	}
 	c.handshakeFn = c.clientEarlyHandshake
@@ -93,7 +93,7 @@ func (c *Conn) Attach(conn net.Conn) error {
 	c.earlyHandshakeState.unattached = false
 
 	if fn := c.config.behavior().Transport; fn != nil {
-		fn(conn)
+		fn(conn, ConnectionState{})
 	}
 
 	c.conn = conn

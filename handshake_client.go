@@ -6,6 +6,7 @@ package tls
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -44,39 +45,35 @@ type clientHandshakeState struct {
 
 func (c *Conn) makeClientHelloExtensions(hello *clientHelloMsg, exts []Extension) error {
 	config := c.config
-	hello.exts = make([]Extension, 0, len(exts))
+	hello.exts = exts
 
-	grease_extensions_ids := make([]uint16, 0)
-	for _, extension := range exts {
-		if extension == nil {
-			continue
-		}
-
-		extension = extension.Clone()
+	grease_ids := make([]uint16, 0)
+	for _, extension := range hello.exts {
 		switch extension := extension.(type) {
 		case *extensions.GREASE:
-			switch len(grease_extensions_ids) {
+			switch len(grease_ids) {
 			case 0:
 				extension.Id = config.GREASE[uint16]()
 			case 1:
 				extension.Id = config.GREASE[uint16]()
-				if extension.Id == grease_extensions_ids[0] {
-					extension.Id ^= 0x1010
+				if extension.Id != grease_ids[0] {
+					break
 				}
 
-				extension.Data = []byte{0}
+				extension.Id ^= 0x1010
 			default:
 				return errors.New("at most 2 grease extensions are supported")
 			}
-			grease_extensions_ids = append(grease_extensions_ids, extension.Id)
 
-			hello.exts = append(hello.exts, extension)
-		default:
-			hello.exts = append(hello.exts, extension)
+			grease_ids = append(grease_ids, extension.Id)
 		}
 	}
 
 	config.shuffleExtensions(hello)
+
+	maxVersion := hello.supportedVersions[0]
+	minVersion := hello.supportedVersions[len(hello.supportedVersions)-1]
+	c.initialExtensions(exts, minVersion, maxVersion)
 	return nil
 }
 
@@ -98,13 +95,17 @@ func (c *Conn) makeClientHello() (*clientHelloMsg, []*keySharePrivateKeys, *echC
 		return nil, nil, nil, errors.New("tls: NextProtos values too large")
 	}
 
-	supportedVersions := config.supportedVersions(roleClient, c.quic != nil)
-	if len(supportedVersions) == 0 {
+	clientECHConfig := config.clientECHConfig()
+	innerExtensions := config.echInnerExtensions()
+	isOuterVersion := !hasExtension[*extensions.SupportedVersions](innerExtensions)
+
+	supportedVersions := config.supportedVersions(roleClient, c.quic != nil, isOuterVersion)
+	versions := slices.DeleteFunc(slices.Clone(supportedVersions), isGREASE)
+	if len(versions) == 0 {
 		return nil, nil, nil, errors.New("tls: no supported versions satisfy MinVersion and MaxVersion")
 	}
 
-	versions := slices.DeleteFunc(slices.Clone(supportedVersions), isGREASE)
-	slices.SortFunc(versions, func(a, b uint16) int { return int(b) - int(a) })
+	slices.SortFunc(versions, func(a, b uint16) int { return cmp.Compare(b, a) })
 	maxVersion := versions[0]
 	minVersion := versions[len(versions)-1]
 
@@ -123,14 +124,6 @@ func (c *Conn) makeClientHello() (*clientHelloMsg, []*keySharePrivateKeys, *echC
 		supportedVersions:            supportedVersions,
 	}
 
-	if maxVersion >= VersionTLS13 {
-		hello.supportedCertificateCompressionAlgorithms = config.certificateCompressionPreferences()
-
-		for alpn := range config.NextProtoSettings {
-			hello.alpsProtocols = append(hello.alpsProtocols, alpn)
-		}
-	}
-
 	if config.MaxRecordSize != 0 {
 		if config.MaxRecordSize < 64 {
 			return nil, nil, nil, errors.New("tls: MaxRecordSize must greater than 64")
@@ -138,18 +131,11 @@ func (c *Conn) makeClientHello() (*clientHelloMsg, []*keySharePrivateKeys, *echC
 
 		var maxPlaintext uint16 = maxPlaintext
 		if maxVersion >= VersionTLS13 {
-			maxPlaintext += 1
+			maxPlaintext = maxPlaintextTLS13
 		}
 
 		hello.limitSupported = true
 		hello.recordSizeLimit = min(maxPlaintext, config.MaxRecordSize)
-	}
-
-	// The version at the beginning of the ClientHello was capped at TLS 1.2
-	// for compatibility reasons. The supported_versions extension is used
-	// to negotiate versions now. See RFC 8446, Section 4.2.1.
-	if hello.vers > VersionTLS12 {
-		hello.vers = VersionTLS12
 	}
 
 	if c.handshakes > 0 {
@@ -169,7 +155,7 @@ func (c *Conn) makeClientHello() (*clientHelloMsg, []*keySharePrivateKeys, *echC
 	hello.cipherSuites = make([]uint16, 0, len(preferenceOrder))
 	configCipherSuites := config.supportedCipherSuites()
 
-CipherSuiteLoop:
+cipherSuiteLoop:
 	for _, suiteId := range preferenceOrder {
 		if isGREASE(suiteId) {
 			hello.cipherSuites = append(hello.cipherSuites, config.GREASE[uint16]())
@@ -187,14 +173,14 @@ CipherSuiteLoop:
 			// Don't advertise TLS 1.2-only cipher suites unless
 			// we're attempting TLS 1.2.
 			if maxVersion < VersionTLS12 && suite.flags&suiteTLS12 != 0 {
-				continue CipherSuiteLoop
+				continue cipherSuiteLoop
 			}
 		case suite13 != nil:
 			if maxVersion < VersionTLS13 {
-				continue CipherSuiteLoop
+				continue cipherSuiteLoop
 			}
 		default:
-			continue CipherSuiteLoop
+			continue cipherSuiteLoop
 		}
 		hello.cipherSuites = append(hello.cipherSuites, suiteId)
 	}
@@ -225,7 +211,17 @@ CipherSuiteLoop:
 		hello.supportedSignatureAlgorithmsCert = config.signatureAlgorithmsCertPreferences(minVersion, maxVersion)
 
 		if maxVersion >= VersionTLS13 {
+			// The version at the beginning of the ClientHello was capped at TLS 1.2
+			// for compatibility reasons. The supported_versions extension is used
+			// to negotiate versions now. See RFC 8446, Section 4.2.1.
+			hello.vers = VersionTLS12
+
 			hello.supportedSignatureAlgorithmsDC = config.delegatedCredentialPreferences()
+			hello.supportedCompressionAlgorithmsCert = config.certificateCompressionPreferences()
+
+			for alpn := range config.NextProtoSettings {
+				hello.alpsProtocols = append(hello.alpsProtocols, alpn)
+			}
 		}
 	}
 
@@ -254,8 +250,9 @@ CipherSuiteLoop:
 	for _, curveID := range keySharePreferences {
 		if isGREASE(curveID) {
 			if len(greasedGroups) <= 0 {
-				continue
+				return nil, nil, nil, errors.New("tls: a GREASE value is in KeySharePreferences, but no matching GREASE value is in CurvePreferences")
 			}
+
 			curveID = greasedGroups[0]
 			greasedGroups = greasedGroups[1:]
 		}
@@ -284,25 +281,18 @@ CipherSuiteLoop:
 		hello.quicTransportParameters = p
 	}
 
-	echConf := config.echConfig()
-	if echConf.Disabled {
-		if err := c.makeClientHelloExtensions(hello, config.extensions()); err != nil {
-			return nil, nil, nil, err
+	switch {
+	case config.EncryptedClientHelloConfigList != nil:
+		if clientECHConfig.Disabled {
+			return nil, nil, nil, errors.New("tls: EncryptedClientHelloConfigList is populated, but ECH is disabled")
 		}
-		return hello, keyShareKeys, nil, nil
-	}
 
-	var ech *echClientContext
-	if config.EncryptedClientHelloConfigList == nil {
-		if err := generateAndUpdateOuterECHExtension(c.config.rand(), hello, echConf.Dummy); err != nil {
-			return nil, nil, nil, err
+		outerExtensions := config.echOuterExtensions()
+		if !hasExtension[*extensions.EncryptedClientHello](outerExtensions) {
+			return nil, nil, nil, errors.New("tls: EncryptedClientHelloConfigList is populated, but no EncryptedClientHello extension is present")
 		}
-		if err := c.makeClientHelloExtensions(hello, config.extensions()); err != nil {
-			return nil, nil, nil, err
-		}
-	} else {
-		innerExtensions := echConf.innerExtensions()
-		if minVersion <= VersionTLS12 && !hasExtension[*extensions.SupportedVersions](innerExtensions) {
+
+		if minVersion < VersionTLS13 && isOuterVersion {
 			return nil, nil, nil, errors.New("tls: MinVersion must be >= VersionTLS13 or InnerExtension must be have *SupportedVersionsExtension if EncryptedClientHelloConfigList is populated")
 		}
 		if maxVersion <= VersionTLS12 {
@@ -316,7 +306,7 @@ CipherSuiteLoop:
 		if echConfig == nil {
 			return nil, nil, nil, errors.New("tls: EncryptedClientHelloConfigList contains no valid configs")
 		}
-		ech = &echClientContext{config: echConfig, kdfID: kdf.ID(), aeadID: aead.ID(), innerHello: hello.clone()}
+		ech := &echClientContext{config: echConfig, kdfID: kdf.ID(), aeadID: aead.ID(), innerHello: hello.clone()}
 		ech.innerHello.encryptedClientHello = []byte{1} // indicate inner hello
 		// We need to explicitly set these 1.2 fields to nil, as we do not
 		// marshal them when encoding the inner hello, otherwise transcripts
@@ -326,7 +316,7 @@ CipherSuiteLoop:
 		ech.innerHello.secureRenegotiationSupported = false
 		ech.innerHello.encryptThenMAC = false
 		ech.innerHello.extendedMasterSecret = false
-		if !echConf.KeepCipherSuites {
+		if !clientECHConfig.KeepCipherSuites {
 			ech.innerHello.cipherSuites = slices.DeleteFunc(ech.innerHello.cipherSuites, func(suite uint16) bool { return !isGREASE(suite) && cipherSuiteTLS13ByID(suite) == nil })
 		}
 		ech.innerHello.supportedVersions = slices.DeleteFunc(ech.innerHello.supportedVersions, func(v uint16) bool { return !isGREASE(v) && v < VersionTLS13 })
@@ -336,15 +326,24 @@ CipherSuiteLoop:
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		if err := c.makeClientHelloExtensions(hello, echConf.outerExtensions()); err != nil {
+		if err := c.makeClientHelloExtensions(hello, outerExtensions); err != nil {
 			return nil, nil, nil, err
 		}
 		if err := c.makeClientHelloExtensions(ech.innerHello, innerExtensions); err != nil {
 			return nil, nil, nil, err
 		}
+		return hello, keyShareKeys, ech, nil
+	case clientECHConfig.Disabled:
+	case clientECHConfig.Dummy != nil:
+		if err := generateAndUpdateOuterECHExtension(config.rand(), hello, clientECHConfig.Dummy); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 
-	return hello, keyShareKeys, ech, nil
+	if err := c.makeClientHelloExtensions(hello, config.extensions()); err != nil {
+		return nil, nil, nil, err
+	}
+	return hello, keyShareKeys, nil, nil
 }
 
 type echClientContext struct {
@@ -455,7 +454,7 @@ func (c *Conn) setupEarlySecret(
 	}
 
 	earlyTrafficSecret := earlySecret.ClientEarlyTrafficSecret(transcript)
-	c.setWriteTrafficSecret(suite, QUICEncryptionLevelEarly, earlyTrafficSecret, maxPlaintext+1)
+	c.setWriteTrafficSecret(suite, QUICEncryptionLevelEarly, earlyTrafficSecret, maxPlaintextTLS13)
 
 	err := c.config.writeKeyLog(keyLogLabelClientEarly, transcriptHello.random, earlyTrafficSecret)
 	if err != nil {
@@ -484,37 +483,8 @@ func (c *Conn) doClientHandshake(
 		return unexpectedMessageError(serverHello, msg)
 	}
 
-	if err := c.pickTLSVersion(serverHello); err != nil {
+	if err := c.pickTLSVersion(hello, serverHello); err != nil {
 		return err
-	}
-
-	exts := hello.exts
-	for _, extension := range serverHello.extensions {
-		switch extension := extension.(type) {
-		case nil:
-		case *extensions.Unimplemented:
-			for _, ext := range exts {
-				if ext == nil {
-					continue
-				}
-
-				if ext.ExtensionId() != extension.ExtensionId() {
-					continue
-				}
-
-				ext.NegotiatedVersion(c.vers)
-
-				ok, err := ext.Unmarshal(typeServerHello, false, extension.Data, c.extensionState)
-				if !ok {
-					return c.sendAlert(alertDecodeError)
-				}
-				if err != nil {
-					c.sendAlert(alertIllegalParameter)
-					return err
-				}
-				break
-			}
-		}
 	}
 
 	// If we are negotiating a protocol version that's lower than what we
@@ -523,8 +493,8 @@ func (c *Conn) doClientHandshake(
 	maxVers := c.config.maxSupportedVersion(roleClient, c.quic != nil)
 	tls12Downgrade := string(serverHello.random[24:]) == downgradeCanaryTLS12
 	tls11Downgrade := string(serverHello.random[24:]) == downgradeCanaryTLS11
-	if maxVers == VersionTLS13 && c.vers <= VersionTLS12 && (tls12Downgrade || tls11Downgrade) ||
-		maxVers == VersionTLS12 && c.vers <= VersionTLS11 && tls11Downgrade {
+	if (maxVers == VersionTLS13 && c.vers <= VersionTLS12 && (tls12Downgrade || tls11Downgrade)) ||
+		(maxVers == VersionTLS12 && c.vers <= VersionTLS11 && tls11Downgrade) {
 		c.sendAlert(alertIllegalParameter)
 		return errors.New("tls: downgrade attempt detected, possibly due to a MitM attack or a broken middlebox")
 	}
@@ -541,13 +511,19 @@ func (c *Conn) doClientHandshake(
 			binderKey:    binderKey,
 			echContext:   ech,
 			sentDummyCCS: sendEarlyData,
-			extensions:   exts,
+			extensions:   hello.exts,
 		}
 		return hs.handshake()
 	}
 
 	if sendEarlyData {
 		return errors.New("tls: server selected TLS 1.0-1.2, but we offered early_data.")
+	}
+
+	// ECH is a TLS 1.3+ extension.
+	if serverHello.encryptedClientHello != nil {
+		c.sendAlert(alertUnsupportedExtension)
+		return errors.New("tls: server sent encrypted_client_hello extension in a non-TLS 1.3 ServerHello")
 	}
 
 	hs := &clientHandshakeState{
@@ -557,7 +533,7 @@ func (c *Conn) doClientHandshake(
 		hello:       hello,
 		session:     session,
 		echContext:  ech,
-		extensions:  exts,
+		extensions:  hello.exts,
 	}
 	return hs.handshake()
 }
@@ -565,16 +541,19 @@ func (c *Conn) doClientHandshake(
 func (c *Conn) loadSession(outer *clientHelloMsg, ech *echClientContext) (
 	session *SessionState, earlySecret *tls13.EarlySecret, binderKey []byte, err error,
 ) {
-	if c.config.SessionTicketsDisabled || c.config.ClientSessionCache == nil {
-		return nil, nil, nil, nil
-	}
-
+	cacheKey := ""
 	hello := outer
-	hello.ticketSupported = true
-
 	if ech != nil {
 		hello = ech.innerHello
 	}
+
+	if c.config.SessionTicketsDisabled || c.config.ClientSessionCache == nil {
+		goto no_session
+	}
+
+	// session_ticket extension is used in TLS 1.0-1.2
+	// It always send the extension to allow us future resume session if server don't support TLS 1.3.
+	outer.ticketSupported = true
 
 	if c.config.maxSupportedVersion(c.isClient, c.quic != nil) >= VersionTLS13 {
 		// Require DHE on resumption as it guarantees forward secrecy against
@@ -583,7 +562,7 @@ func (c *Conn) loadSession(outer *clientHelloMsg, ech *echClientContext) (
 	}
 
 	// Try to resume a previously negotiated TLS session, if available.
-	cacheKey := c.clientSessionCacheKey()
+	cacheKey = c.clientSessionCacheKey()
 	if cacheKey == "" {
 		goto no_session
 	}
@@ -689,9 +668,8 @@ func (c *Conn) loadSession(outer *clientHelloMsg, ech *echClientContext) (
 		if err := computeAndUpdatePSK(hello, binderKey, transcript, cipherSuite.finishedHash); err != nil {
 			return nil, nil, nil, err
 		}
+		return
 	}
-
-	return
 
 drop_session:
 	c.config.ClientSessionCache.Put(cacheKey, nil)
@@ -704,17 +682,27 @@ no_session:
 	return nil, nil, nil, nil
 }
 
-func (c *Conn) pickTLSVersion(serverHello *serverHelloMsg) error {
+func (c *Conn) pickTLSVersion(hello *clientHelloMsg, serverHello *serverHelloMsg) error {
 	peerVersion := serverHello.vers
 	if serverHello.supportedVersion != 0 {
 		peerVersion = serverHello.supportedVersion
 	}
 
-	vers, ok := c.config.mutualVersion(roleClient, c.quic != nil, []uint16{peerVersion})
-	if !ok {
+	if isGREASE(peerVersion) {
+		c.sendAlert(alertProtocolVersion)
+		return errors.New("tls: server selected a GREASE version")
+	}
+
+	supportedVersions := hello.supportedVersions
+	if len(supportedVersions) == 0 {
+		supportedVersions = supportedVersionsFromMax(hello.vers)
+	}
+
+	if !slices.Contains(supportedVersions, peerVersion) {
 		c.sendAlert(alertProtocolVersion)
 		return fmt.Errorf("tls: server selected unsupported protocol version %x", peerVersion)
 	}
+	vers := peerVersion
 
 	c.vers = vers
 	c.haveVers = true
@@ -1097,9 +1085,9 @@ func (hs *clientHandshakeState) processServerHello() (bool, error) {
 	for _, format := range hs.serverHello.supportedPoints {
 		if format == pointFormatUncompressed {
 			supportsPointFormat = true
-		} else {
-			offeredNonCompressedFormat = true
+			break
 		}
+		offeredNonCompressedFormat = true
 	}
 	if !supportsPointFormat && offeredNonCompressedFormat {
 		return false, errors.New("tls: server offered only incompatible point formats")
@@ -1145,12 +1133,16 @@ func (hs *clientHandshakeState) processServerHello() (bool, error) {
 
 	if !hs.hello.encryptThenMAC && hs.serverHello.encryptThenMAC {
 		c.sendAlert(alertIllegalParameter)
-		return false, errors.New("tls: server sent unexpected encrypt-then-mac")
+		return false, errors.New("tls: server sent unexpected encrypt_then_mac")
 	}
 
 	if c.handshakes > 0 && c.in.etm && !hs.serverHello.encryptThenMAC {
 		c.sendAlert(alertHandshakeFailure)
-		return false, errors.New("tls: server want to disable encrypt-then-mac in renegotiation")
+		return false, errors.New("tls: server want to disable encrypt_then_mac in renegotiation")
+	}
+
+	if err := c.dispatchExtensions(typeServerHello, hs.extensions, hs.serverHello.exts); err != nil {
+		return false, err
 	}
 
 	if !hs.serverResumedSession() {
@@ -1336,36 +1328,40 @@ func (c *Conn) verifyServerCertificate(certificates [][]byte) error {
 	}
 
 	echRejected := c.config.EncryptedClientHelloConfigList != nil && !c.echAccepted
-	if echRejected {
+	switch {
+	case echRejected:
 		if c.config.EncryptedClientHelloRejectionVerify != nil {
 			if err := c.config.EncryptedClientHelloRejectionVerify(c.connectionStateLocked()); err != nil {
 				c.sendAlert(alertBadCertificate)
 				return err
 			}
-		} else {
-			opts := x509.VerifyOptions{
-				Roots:         c.config.RootCAs,
-				CurrentTime:   c.config.time(),
-				DNSName:       c.serverName,
-				Intermediates: x509.NewCertPool(),
-			}
-
-			for _, cert := range certs[1:] {
-				opts.Intermediates.AddCert(cert)
-			}
-			var err error
-			c.verifiedChains, err = certs[0].Verify(opts)
-			if err != nil {
-				c.sendAlert(alertBadCertificate)
-				return &CertificateVerificationError{UnverifiedCertificates: certs, Err: err}
-			}
+			break
 		}
-	} else if !c.config.InsecureSkipVerify {
+
+		opts := x509.VerifyOptions{
+			Roots:         c.config.RootCAs,
+			CurrentTime:   c.config.time(),
+			DNSName:       c.serverName,
+			Intermediates: x509.NewCertPool(),
+			KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		}
+
+		for _, cert := range certs[1:] {
+			opts.Intermediates.AddCert(cert)
+		}
+		var err error
+		c.verifiedChains, err = certs[0].Verify(opts)
+		if err != nil {
+			c.sendAlert(alertBadCertificate)
+			return &CertificateVerificationError{UnverifiedCertificates: certs, Err: err}
+		}
+	case !c.config.InsecureSkipVerify:
 		opts := x509.VerifyOptions{
 			Roots:         c.config.RootCAs,
 			CurrentTime:   c.config.time(),
 			DNSName:       c.config.ServerName,
 			Intermediates: x509.NewCertPool(),
+			KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		}
 
 		for _, cert := range certs[1:] {
@@ -1648,6 +1644,10 @@ func hostnameInSNI(name string) string {
 }
 
 func computeAndUpdatePSK(m *clientHelloMsg, binderKey []byte, transcript hash.Hash, finishedHash func([]byte, hash.Hash) []byte) error {
+	if !hasExtension[*extensions.PreSharedKey](m.exts) {
+		return nil
+	}
+
 	helloBytes, err := m.marshalWithoutBinders()
 	if err != nil {
 		return err

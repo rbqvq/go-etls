@@ -187,7 +187,7 @@ type quicState struct {
 
 	clientHelloInfoConn net.Conn
 
-	sessionState *SessionState
+	handshakeState *serverHandshakeStateTLS13
 }
 
 // QUICClient returns a new TLS client side connection using QUICTransport as the
@@ -342,15 +342,15 @@ func (q *QUICConn) SendSessionTicket(opts QUICSessionTicketOptions) error {
 	}
 	q.sessionTicketSent = true
 
-	sessionState := q.conn.quic.sessionState
-	q.conn.quic.sessionState = nil
+	hs := q.conn.quic.handshakeState
+	q.conn.quic.handshakeState = nil
 
 	var maxEarlyData uint32
 	if opts.EarlyData {
 		maxEarlyData = quicMaxEarlyData
 	}
 
-	return quicError(c.sendSessionTicket(sessionState, maxEarlyData, opts.Extra))
+	return quicError(c.sendSessionTicket(hs, maxEarlyData, opts.Extra))
 }
 
 // StoreSession stores a session previously received in a QUICStoreSession event

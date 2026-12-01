@@ -9,9 +9,15 @@ import (
 	"crypto/hpke"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"golang.org/x/crypto/cryptobyte"
+)
+
+const (
+	echAcceptConfirmationLabel    = "ech accept confirmation"
+	hrrECHAcceptConfirmationLabel = "hrr ech accept confirmation"
 )
 
 type echCipher struct {
@@ -161,6 +167,7 @@ func pickECHConfig(list []echConfig) (*echConfig, hpke.PublicKey, hpke.KDF, hpke
 			// bit, we skip the config.
 			if ext.Type&uint16(1<<15) != 0 {
 				unsupportedExt = true
+				break
 			}
 		}
 		if unsupportedExt {
@@ -298,7 +305,8 @@ func decodeInnerClientHello(outer *clientHelloMsg, encoded []byte) (*clientHello
 	if err != nil {
 		return nil, err
 	}
-	echOuterExts := make([]uint16, 0, len(rawOuterExts))
+	rawOuterExtsNum := len(rawOuterExts)
+	echOuterExts := make([]uint16, 0, rawOuterExtsNum)
 
 	recon := cryptobyte.NewBuilder(nil)
 	recon.AddUint8(typeClientHello)
@@ -323,55 +331,56 @@ func decodeInnerClientHello(outer *clientHelloMsg, encoded []byte) (*clientHello
 					recon.SetError(errors.New("tls: invalid inner client hello"))
 					return
 				}
-				if extension == extensionECHOuterExtensions {
-					if outerExtensionsSeen {
-						recon.SetError(errors.New("tls: invalid outer extensions"))
-						return
-					}
-					outerExtensionsSeen = true
-					var outerExtensions cryptobyte.String
-					if !extData.ReadUint8LengthPrefixed(&outerExtensions) || !extData.Empty() ||
-						outerExtensions.Empty() {
-						recon.SetError(errors.New("tls: invalid inner client hello"))
-						return
-					}
-					// OuterExtensions reconstruction per RFC 9849, Appendix A.
-					// i scans the outer extensions in order and never rewinds,
-					// so a referenced type that is out of order or duplicated
-					// cannot be found again and is rejected.
-					var i int
-					for !outerExtensions.Empty() {
-						var extType uint16
-						if !outerExtensions.ReadUint16(&extType) {
-							recon.SetError(errors.New("tls: invalid inner client hello"))
-							return
-						}
-						if extType == extensionEncryptedClientHello ||
-							extType == extensionECHOuterExtensions {
-							recon.SetError(errors.New("tls: invalid outer extensions"))
-							return
-						}
-						for ; i <= len(rawOuterExts); i++ {
-							if i == len(rawOuterExts) {
-								recon.SetError(errors.New("tls: invalid outer extensions"))
-								return
-							}
-							if rawOuterExts[i].extType == extType {
-								break
-							}
-						}
-						recon.AddUint16(rawOuterExts[i].extType)
-						recon.AddUint16LengthPrefixed(func(recon *cryptobyte.Builder) {
-							recon.AddBytes(rawOuterExts[i].data)
-						})
-						i++
-						echOuterExts = append(echOuterExts, extType)
-					}
-				} else {
+				if extension != extensionECHOuterExtensions {
 					recon.AddUint16(extension)
 					recon.AddUint16LengthPrefixed(func(recon *cryptobyte.Builder) {
 						recon.AddBytes(extData)
 					})
+					continue
+				}
+				if outerExtensionsSeen {
+					recon.SetError(errors.New("tls: invalid outer extensions"))
+					return
+				}
+				outerExtensionsSeen = true
+				var outerExtensions cryptobyte.String
+				if !extData.ReadUint8LengthPrefixed(&outerExtensions) || !extData.Empty() ||
+					outerExtensions.Empty() {
+					recon.SetError(errors.New("tls: invalid inner client hello"))
+					return
+				}
+				// OuterExtensions reconstruction per RFC 9849, Appendix A.
+				// i scans the outer extensions in order and never rewinds,
+				// so a referenced type that is out of order or duplicated
+				// cannot be found again and is rejected.
+				var i int
+				for !outerExtensions.Empty() {
+					var extType uint16
+					if !outerExtensions.ReadUint16(&extType) {
+						recon.SetError(errors.New("tls: invalid inner client hello"))
+						return
+					}
+					switch extType {
+					case extensionECHOuterExtensions, extensionEncryptedClientHello:
+						recon.SetError(errors.New("tls: invalid outer extensions"))
+						return
+					}
+					for i <= rawOuterExtsNum {
+						if i == rawOuterExtsNum {
+							recon.SetError(errors.New("tls: invalid outer extensions"))
+							return
+						}
+						if rawOuterExts[i].extType == extType {
+							break
+						}
+						i++
+					}
+					recon.AddUint16(rawOuterExts[i].extType)
+					recon.AddUint16LengthPrefixed(func(recon *cryptobyte.Builder) {
+						recon.AddBytes(rawOuterExts[i].data)
+					})
+					i++
+					echOuterExts = append(echOuterExts, extType)
 				}
 			}
 		})
@@ -405,7 +414,10 @@ func decodeInnerClientHello(outer *clientHelloMsg, encoded []byte) (*clientHello
 		// Ensure at least TLS 1.3 is offered.
 		if v == VersionTLS13 {
 			hasTLS13 = true
-		} else if v < VersionTLS13 {
+			continue
+		}
+
+		if v < VersionTLS13 {
 			// Reject if any non-GREASE value is below TLS 1.3, as ECH requires TLS 1.3+.
 			return nil, errors.New("tls: client sent encrypted_client_hello extension with unsupported versions")
 		}
@@ -595,6 +607,11 @@ func (c *Conn) processECHClientHello(outer *clientHelloMsg, echKeys []EncryptedC
 			return nil, nil, fmt.Errorf("tls: invalid EncryptedClientHelloKey Config: %s", err)
 		}
 		if skip {
+			continue
+		}
+		// RFC 9849, Section 7.1 requires trying the next config if the
+		// offered cipher suite is not supported by this config.
+		if !slices.Contains(config.SymmetricCipherSuite, echCiphersuite) {
 			continue
 		}
 		kem, err := hpke.NewKEM(config.KemID)

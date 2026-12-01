@@ -4,7 +4,11 @@
 
 package tls
 
-import "strconv"
+import (
+	"strconv"
+
+	"gitlab.com/go-extension/tls/constants"
+)
 
 // An AlertError is a TLS alert.
 //
@@ -27,40 +31,40 @@ const (
 )
 
 const (
-	alertCloseNotify                  alert = 0
-	alertUnexpectedMessage            alert = 10
-	alertBadRecordMAC                 alert = 20
-	alertDecryptionFailed             alert = 21
-	alertRecordOverflow               alert = 22
-	alertDecompressionFailure         alert = 30
-	alertHandshakeFailure             alert = 40
-	alertBadCertificate               alert = 42
-	alertUnsupportedCertificate       alert = 43
-	alertCertificateRevoked           alert = 44
-	alertCertificateExpired           alert = 45
-	alertCertificateUnknown           alert = 46
-	alertIllegalParameter             alert = 47
-	alertUnknownCA                    alert = 48
-	alertAccessDenied                 alert = 49
-	alertDecodeError                  alert = 50
-	alertDecryptError                 alert = 51
-	alertExportRestriction            alert = 60
-	alertProtocolVersion              alert = 70
-	alertInsufficientSecurity         alert = 71
-	alertInternalError                alert = 80
-	alertInappropriateFallback        alert = 86
-	alertUserCanceled                 alert = 90
-	alertNoRenegotiation              alert = 100
-	alertMissingExtension             alert = 109
-	alertUnsupportedExtension         alert = 110
-	alertCertificateUnobtainable      alert = 111
-	alertUnrecognizedName             alert = 112
-	alertBadCertificateStatusResponse alert = 113
-	alertBadCertificateHashValue      alert = 114
-	alertUnknownPSKIdentity           alert = 115
-	alertCertificateRequired          alert = 116
-	alertNoApplicationProtocol        alert = 120
-	alertECHRequired                  alert = 121
+	alertCloseNotify                  = alert(constants.AlertCloseNotify)
+	alertUnexpectedMessage            = alert(constants.AlertUnexpectedMessage)
+	alertBadRecordMAC                 = alert(constants.AlertBadRecordMAC)
+	alertDecryptionFailed             = alert(constants.AlertDecryptionFailed)
+	alertRecordOverflow               = alert(constants.AlertRecordOverflow)
+	alertDecompressionFailure         = alert(constants.AlertDecompressionFailure)
+	alertHandshakeFailure             = alert(constants.AlertHandshakeFailure)
+	alertBadCertificate               = alert(constants.AlertBadCertificate)
+	alertUnsupportedCertificate       = alert(constants.AlertUnsupportedCertificate)
+	alertCertificateRevoked           = alert(constants.AlertCertificateRevoked)
+	alertCertificateExpired           = alert(constants.AlertCertificateExpired)
+	alertCertificateUnknown           = alert(constants.AlertCertificateUnknown)
+	alertIllegalParameter             = alert(constants.AlertIllegalParameter)
+	alertUnknownCA                    = alert(constants.AlertUnknownCA)
+	alertAccessDenied                 = alert(constants.AlertAccessDenied)
+	alertDecodeError                  = alert(constants.AlertDecodeError)
+	alertDecryptError                 = alert(constants.AlertDecryptError)
+	alertExportRestriction            = alert(constants.AlertExportRestriction)
+	alertProtocolVersion              = alert(constants.AlertProtocolVersion)
+	alertInsufficientSecurity         = alert(constants.AlertInsufficientSecurity)
+	alertInternalError                = alert(constants.AlertInternalError)
+	alertInappropriateFallback        = alert(constants.AlertInappropriateFallback)
+	alertUserCanceled                 = alert(constants.AlertUserCanceled)
+	alertNoRenegotiation              = alert(constants.AlertNoRenegotiation)
+	alertMissingExtension             = alert(constants.AlertMissingExtension)
+	alertUnsupportedExtension         = alert(constants.AlertUnsupportedExtension)
+	alertCertificateUnobtainable      = alert(constants.AlertCertificateUnobtainable)
+	alertUnrecognizedName             = alert(constants.AlertUnrecognizedName)
+	alertBadCertificateStatusResponse = alert(constants.AlertBadCertificateStatusResponse)
+	alertBadCertificateHashValue      = alert(constants.AlertBadCertificateHashValue)
+	alertUnknownPSKIdentity           = alert(constants.AlertUnknownPSKIdentity)
+	alertCertificateRequired          = alert(constants.AlertCertificateRequired)
+	alertNoApplicationProtocol        = alert(constants.AlertNoApplicationProtocol)
+	alertECHRequired                  = alert(constants.AlertECHRequired)
 )
 
 var alertText = map[alert]string{

@@ -4,19 +4,23 @@
 
 package tls
 
-import "net"
+import (
+	"net"
+
+	"gitlab.com/go-extension/tls/constants"
+)
 
 // A UselessRecordCount structure is a counter to configure a TLS client or server behavior.
 type UselessRecordCount struct {
 	WarningAlerts    int
 	Empty            int
-	ChangeCipherSpec int // Only for TLS 1.3+
+	ChangeCipherSpec int // only for TLS 1.3+
 }
 
 // A Behavior structure is used to configure a TLS client or server behavior.
 type Behavior struct {
 	// Transport is a function that is called to control the transport behavior of the TLS connection.
-	Transport func(net.Conn)
+	Transport func(conn net.Conn, state ConnectionState)
 
 	// MaxUselessRecords is used to control the maximum of useless records received.
 	// An alert will be thrown when this value is exceeded.
@@ -62,11 +66,11 @@ func (b *Behavior) Clone() *Behavior {
 type ChangeCipherSpecBehavior struct {
 	// DecodeResponse controls the response to errors when parsing a message.
 	// If not set, decode_error will be sent.
-	DecodeResponse uint8
+	DecodeResponse constants.Alert
 
 	// DecodeResponseTLS13 controls the response to errors when parsing a message on TLS 1.3.
 	// If not set, follow the DecodeResponse.
-	DecodeResponseTLS13 uint8
+	DecodeResponseTLS13 constants.Alert
 
 	// RejectPlaintextAfterEncrypted is used to control the behavior of receiving a
 	// plaintext ChangeCipherSpec after receiving encrypted messages on TLS 1.3.
@@ -84,13 +88,13 @@ type ChangeCipherSpecBehavior struct {
 type AlertBehavior struct {
 	// DecodeResponse controls the response to errors when parsing a message.
 	// If not set, unexpected_message will be sent.
-	DecodeResponse uint8
+	DecodeResponse constants.Alert
 
 	// If true, any alerts with unknown levels will be treated as warning on TLS 1.0-1.2.
 	UnknownAsWarning bool
 
 	// If true, any alerts with unknown levels will be treated as warning.
-	UnknownResponse uint8
+	UnknownResponse constants.Alert
 
 	// DisableIgnoreUserCanceled is used to control the behavior of receiving a
 	// user_canceled alert on TLS 1.3.

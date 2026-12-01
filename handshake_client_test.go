@@ -7,6 +7,7 @@ package tls
 import (
 	"bytes"
 	"context"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -33,6 +34,7 @@ import (
 	"time"
 
 	"gitlab.com/go-extension/tls/internal/byteorder"
+	"golang.org/x/crypto/cryptobyte"
 )
 
 // Note: see comment in handshake_test.go for details of how the reference
@@ -1349,7 +1351,7 @@ func TestServerSelectingUnconfiguredApplicationProtocol(t *testing.T) {
 		random:       make([]byte, 32),
 		cipherSuite:  TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
 		alpnProtocol: "how-about-this",
-		extensions:   defaultExtensions,
+		exts:         defaultExtensions(),
 	}
 	serverHelloBytes := mustMarshal(t, serverHello)
 
@@ -2780,7 +2782,7 @@ u58=
 	}
 
 	expectedErr = "tls: client sent certificate containing RSA key larger than 8192 bits"
-	err = c.processCertsFromClient(Certificate{Certificate: [][]byte{testCert.Bytes}})
+	err = c.processCertsFromClient(&Certificate{Certificate: [][]byte{testCert.Bytes}})
 	if err == nil || err.Error() != expectedErr {
 		t.Errorf("Conn.processCertsFromClient unexpected error: want %q, got %q", expectedErr, err)
 	}
@@ -2884,8 +2886,12 @@ func TestTLS13ECHRejectionCallbacks(t *testing.T) {
 
 			if tc.expectedErr == "" && clientErr != nil {
 				t.Fatalf("unexpected err: %s", clientErr)
-			} else if clientErr != nil && tc.expectedErr != clientErr.Error() {
+				return
+			}
+
+			if clientErr != nil && tc.expectedErr != clientErr.Error() {
 				t.Fatalf("unexpected err: got %q, want %q", clientErr, tc.expectedErr)
+				return
 			}
 		})
 	}
@@ -2903,5 +2909,91 @@ func TestECHTLS12Server(t *testing.T) {
 	_, _, err := testHandshake(t, clientConfig, serverConfig)
 	if err == nil || err.Error() != expectedErr {
 		t.Fatalf("unexpected handshake error: got %q, want %q", err, expectedErr)
+		return
+	}
+}
+
+func TestECHRejectedAfterHRRAccepted(t *testing.T) {
+	clientConfig, serverConfig := testConfigClient.Clone(), testConfigServer.Clone()
+
+	serverConfig.MaxVersion = VersionTLS13
+	clientConfig.MinVersion = VersionTLS13
+
+	serverConfig.CurvePreferences = []CurveID{CurveP256}
+	clientConfig.CurvePreferences = []CurveID{X25519, CurveP256}
+
+	echKey, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marshalECHConfig := func(version uint16, id uint8, pubKey []byte, publicName string, maxNameLen uint8) []byte {
+		builder := cryptobyte.NewBuilder(nil)
+		builder.AddUint16(version)
+		builder.AddUint16LengthPrefixed(func(builder *cryptobyte.Builder) {
+			builder.AddUint8(id)
+			builder.AddUint16(0x0020 /* DHKEM(X25519, HKDF-SHA256) */)
+			builder.AddUint16LengthPrefixed(func(builder *cryptobyte.Builder) {
+				builder.AddBytes(pubKey)
+			})
+			builder.AddUint16LengthPrefixed(func(builder *cryptobyte.Builder) {
+				builder.AddUint16(0x0001 /* HKDF-SHA256 */)
+				builder.AddUint16(0x0001 /* AES-128-GCM */)
+			})
+			builder.AddUint8(maxNameLen)
+			builder.AddUint8LengthPrefixed(func(builder *cryptobyte.Builder) {
+				builder.AddBytes([]byte(publicName))
+			})
+			builder.AddUint16(0) // extensions
+		})
+
+		return builder.BytesOrPanic()
+	}
+	echConfig := marshalECHConfig(extensionEncryptedClientHello, 123, echKey.PublicKey().Bytes(), "public.example", 32)
+	serverConfig.EncryptedClientHelloKeys = []EncryptedClientHelloKey{
+		{Config: echConfig, PrivateKey: echKey.Bytes(), SendAsRetry: true},
+	}
+
+	builder := cryptobyte.NewBuilder(nil)
+	builder.AddUint16LengthPrefixed(func(builder *cryptobyte.Builder) {
+		builder.AddBytes(echConfig)
+	})
+	clientConfig.EncryptedClientHelloConfigList = builder.BytesOrPanic()
+
+	clientConn, serverConn := localPipe(t)
+	go func() {
+		defer serverConn.Close()
+
+		srv := Server(serverConn, serverConfig)
+		ctx := context.Background()
+
+		clientHello, ech, err := srv.readClientHello(ctx)
+		if err != nil {
+			testFatal(t, err)
+			return
+		}
+		hs := &serverHandshakeStateTLS13{
+			c:           srv,
+			ctx:         ctx,
+			clientHello: clientHello,
+			echContext:  ech,
+			extensions:  defaultExtensions(),
+		}
+		if err := hs.processClientHello(); err != nil {
+			testFatal(t, err)
+			return
+		}
+		if _, err := hs.c.writeHandshakeRecord(hs.hello, nil); err != nil {
+			testFatal(t, err)
+			return
+		}
+	}()
+
+	cli := Client(clientConn, clientConfig)
+
+	expectError := "tls: server rejected ECH after accepting it in HelloRetryRequest"
+	err = cli.Handshake()
+	if err == nil || err.Error() != expectError {
+		t.Fatalf("unexpected handshake error: got %q, want %q", err, expectError)
+		return
 	}
 }

@@ -66,10 +66,6 @@ func (config *ECHDummyConfig) pickInnerLen() uint16 {
 }
 
 func generateAndUpdateOuterECHExtension(rand io.Reader, outer *clientHelloMsg, dummyConfig *ECHDummyConfig) error {
-	if dummyConfig == nil {
-		return nil
-	}
-
 	if dummyConfig.Disabled {
 		return nil
 	}

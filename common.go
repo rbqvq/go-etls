@@ -26,7 +26,7 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/go-extension/tls/extensions"
+	"gitlab.com/go-extension/tls/constants"
 )
 
 const (
@@ -62,6 +62,7 @@ func VersionName(version uint16) string {
 
 const (
 	maxPlaintext               = 16384        // maximum plaintext payload length
+	maxPlaintextTLS13          = 16384 + 1    // maximum plaintext length in TLS 1.3
 	maxCiphertext              = 16384 + 2048 // maximum ciphertext payload length
 	maxCiphertextTLS13         = 16384 + 256  // maximum ciphertext length in TLS 1.3
 	recordHeaderLen            = 5            // record header length
@@ -82,22 +83,22 @@ const (
 
 // TLS handshake message types.
 const (
-	typeHelloRequest          uint8 = 0
-	typeClientHello           uint8 = 1
-	typeServerHello           uint8 = 2
-	typeNewSessionTicket      uint8 = 4
-	typeEndOfEarlyData        uint8 = 5
-	typeEncryptedExtensions   uint8 = 8
-	typeCertificate           uint8 = 11
-	typeServerKeyExchange     uint8 = 12
-	typeCertificateRequest    uint8 = 13
-	typeServerHelloDone       uint8 = 14
-	typeCertificateVerify     uint8 = 15
-	typeClientKeyExchange     uint8 = 16
-	typeFinished              uint8 = 20
-	typeCertificateStatus     uint8 = 22
-	typeKeyUpdate             uint8 = 24
-	typeCompressedCertificate uint8 = 25
+	typeHelloRequest                = constants.TypeHelloRequest
+	typeClientHello                 = constants.TypeClientHello
+	typeServerHello                 = constants.TypeServerHello
+	typeNewSessionTicket            = constants.TypeNewSessionTicket
+	typeEndOfEarlyData              = constants.TypeEndOfEarlyData
+	typeEncryptedExtensions         = constants.TypeEncryptedExtensions
+	typeCertificate                 = constants.TypeCertificate
+	typeServerKeyExchange           = constants.TypeServerKeyExchange
+	typeCertificateRequest          = constants.TypeCertificateRequest
+	typeServerHelloDone             = constants.TypeServerHelloDone
+	typeCertificateVerify           = constants.TypeCertificateVerify
+	typeClientKeyExchange           = constants.TypeClientKeyExchange
+	typeFinished                    = constants.TypeFinished
+	typeCertificateStatus           = constants.TypeCertificateStatus
+	typeKeyUpdate                   = constants.TypeKeyUpdate
+	typeCompressedCertificate       = constants.TypeCompressedCertificate
 	typeMessageHash           uint8 = 254 // synthetic message
 )
 
@@ -108,34 +109,34 @@ const (
 
 // TLS extension numbers
 const (
-	extensionServerName              uint16 = 0
-	extensionStatusRequest           uint16 = 5
-	extensionSupportedCurves         uint16 = 10 // supported_groups in TLS 1.3, see RFC 8446, Section 4.2.7
-	extensionSupportedPoints         uint16 = 11
-	extensionSignatureAlgorithms     uint16 = 13
-	extensionALPN                    uint16 = 16
-	extensionSCT                     uint16 = 18
-	extensionPadding                 uint16 = 21
-	extensionEncryptThenMAC          uint16 = 22
-	extensionExtendedMasterSecret    uint16 = 23
-	extensionCompressCertificate     uint16 = 27 // compress_certificate in TLS 1.3
-	extensionRecordSizeLimit         uint16 = 28
-	extensionDelegatedCredentials    uint16 = 34
-	extensionSessionTicket           uint16 = 35
-	extensionPreSharedKey            uint16 = 41
-	extensionEarlyData               uint16 = 42
-	extensionSupportedVersions       uint16 = 43
-	extensionCookie                  uint16 = 44
-	extensionPSKModes                uint16 = 45
-	extensionCertificateAuthorities  uint16 = 47
-	extensionSignatureAlgorithmsCert uint16 = 50
-	extensionKeyShare                uint16 = 51
-	extensionQUICTransportParameters uint16 = 57
-	extensionLegacyALPS              uint16 = 17513
-	extensionALPS                    uint16 = 17613
-	extensionRenegotiationInfo       uint16 = 0xff01
-	extensionECHOuterExtensions      uint16 = 0xfd00
-	extensionEncryptedClientHello    uint16 = 0xfe0d
+	extensionServerName              = constants.ExtensionServerName
+	extensionStatusRequest           = constants.ExtensionStatusRequest
+	extensionSupportedCurves         = constants.ExtensionSupportedCurves // supported_groups in TLS 1.3, see RFC 8446, Section 4.2.7
+	extensionSupportedPoints         = constants.ExtensionSupportedPoints
+	extensionSignatureAlgorithms     = constants.ExtensionSignatureAlgorithms
+	extensionALPN                    = constants.ExtensionALPN
+	extensionSCT                     = constants.ExtensionSCT
+	extensionPadding                 = constants.ExtensionPadding
+	extensionEncryptThenMAC          = constants.ExtensionEncryptThenMAC
+	extensionExtendedMasterSecret    = constants.ExtensionExtendedMasterSecret
+	extensionCompressCertificate     = constants.ExtensionCompressCertificate
+	extensionRecordSizeLimit         = constants.ExtensionRecordSizeLimit
+	extensionDelegatedCredentials    = constants.ExtensionDelegatedCredentials
+	extensionSessionTicket           = constants.ExtensionSessionTicket
+	extensionPreSharedKey            = constants.ExtensionPreSharedKey
+	extensionEarlyData               = constants.ExtensionEarlyData
+	extensionSupportedVersions       = constants.ExtensionSupportedVersions
+	extensionCookie                  = constants.ExtensionCookie
+	extensionPSKModes                = constants.ExtensionPSKModes
+	extensionCertificateAuthorities  = constants.ExtensionCertificateAuthorities
+	extensionSignatureAlgorithmsCert = constants.ExtensionSignatureAlgorithmsCert
+	extensionKeyShare                = constants.ExtensionKeyShare
+	extensionQUICTransportParameters = constants.ExtensionQUICTransportParameters
+	extensionLegacyALPS              = constants.ExtensionLegacyALPS
+	extensionALPS                    = constants.ExtensionALPS
+	extensionRenegotiationInfo       = constants.ExtensionRenegotiationInfo
+	extensionECHOuterExtensions      = constants.ExtensionECHOuterExtensions
+	extensionEncryptedClientHello    = constants.ExtensionEncryptedClientHello
 )
 
 // TLS signaling cipher suite values
@@ -326,8 +327,8 @@ type ConnectionState struct {
 	// ServerProtocolSetting is the application protocol negotiated with ALPS.
 	ServerProtocolSetting []byte
 
-	// ExtensionState is the state storage of custom extensions.
-	ExtensionState *ExtensionState
+	// Extensions is the state storage of custom extensions.
+	Extensions ExtensionState
 
 	// ServerName is the value of the Server Name Indication extension sent by
 	// the client. It's available both on the server and on the client side.
@@ -656,7 +657,7 @@ const (
 // PaddingRequest is used to request a specific padding length for the ClientHello message.
 type PaddingRequest struct {
 	UnpaddedLength    int
-	HelloInner        bool
+	InnerHello        bool
 	HelloRetryRequest bool
 	QUIC              bool
 }
@@ -1058,11 +1059,11 @@ type Config struct {
 	// It only works on the client.
 	ShuffleExtensions bool
 
-	// Extensions contains the tls extensions that will be sent in clientHello, serverHello
-	// and encryptedExtension.
+	// Extensions contains the tls extensions.
+	//
 	// If its nil, the default will be used.
 	//
-	// It can add custom extensions or modify clientHello fingerprint.
+	// It can add custom extensions or modify JA3/JA3S fingerprint.
 	Extensions []Extension
 
 	// KeyLogWriter optionally specifies a destination for TLS master secrets
@@ -1500,23 +1501,11 @@ const roleServer = false
 
 // supportedVersions returns the list of supported TLS versions, sorted from
 // highest to lowest (and hence also in preference order).
-func (c *Config) supportedVersions(isClient bool, isQUIC bool) []uint16 {
+func (c *Config) supportedVersions(isClient bool, isQUIC bool, isOuterVersion bool) []uint16 {
 	if c != nil && c.SupportedVersions != nil {
 		versions := slices.Clone(c.SupportedVersions)
-		for i, v := range versions {
-			if !isGREASE(v) {
-				continue
-			}
-
-			versions[i] = c.GREASE[uint16]()
-		}
+		c.setGREASE(versions)
 		return versions
-	}
-
-	echInner := isClient && c != nil && c.EncryptedClientHelloConfigList != nil
-	if echInner {
-		echConf := c.echConfig()
-		echInner = !echConf.Disabled && !hasExtension[*extensions.SupportedVersions](echConf.innerExtensions())
 	}
 
 	versions := make([]uint16, 0, len(supportedVersions))
@@ -1524,7 +1513,7 @@ func (c *Config) supportedVersions(isClient bool, isQUIC bool) []uint16 {
 		if (c == nil || c.MinVersion == 0) && v < VersionTLS12 && isClient {
 			continue
 		}
-		if echInner && v < VersionTLS13 {
+		if isOuterVersion && c.EncryptedClientHelloConfigList != nil && v < VersionTLS13 {
 			continue
 		}
 		if c != nil && c.MinVersion != 0 && v < c.MinVersion {
@@ -1542,7 +1531,7 @@ func (c *Config) supportedVersions(isClient bool, isQUIC bool) []uint16 {
 }
 
 func (c *Config) maxSupportedVersion(isClient bool, isQUIC bool) uint16 {
-	supportedVersions := slices.DeleteFunc(c.supportedVersions(isClient, isQUIC), isGREASE)
+	supportedVersions := slices.DeleteFunc(c.supportedVersions(isClient, isQUIC, false), isGREASE)
 	if len(supportedVersions) == 0 {
 		return 0
 	}
@@ -1625,13 +1614,7 @@ func (c *Config) certificateCompressionPreferences() []CertificateCompressionAlg
 
 	if len(c.CertificateCompressionPreferences) > 0 {
 		algs := slices.Clone(c.CertificateCompressionPreferences)
-		for i, alg := range algs {
-			if !isGREASE(alg) {
-				continue
-			}
-
-			algs[i] = c.GREASE[CertificateCompressionAlgorithm]()
-		}
+		c.setGREASE(algs)
 		return algs
 	}
 
@@ -1641,13 +1624,7 @@ func (c *Config) certificateCompressionPreferences() []CertificateCompressionAlg
 func (c *Config) signatureAlgorithmsPreferences(minVers, maxVers uint16) []SignatureScheme {
 	if len(c.SignatureAlgorithmsPreferences) > 0 {
 		sigAlgs := slices.Clone(c.SignatureAlgorithmsPreferences)
-		for i, sigAlg := range sigAlgs {
-			if !isGREASE(sigAlg) {
-				continue
-			}
-
-			sigAlgs[i] = c.GREASE[SignatureScheme]()
-		}
+		c.setGREASE(sigAlgs)
 		return sigAlgs
 	}
 
@@ -1657,13 +1634,7 @@ func (c *Config) signatureAlgorithmsPreferences(minVers, maxVers uint16) []Signa
 func (c *Config) signatureAlgorithmsCertPreferences(minVers, maxVers uint16) []SignatureScheme {
 	if len(c.SignatureAlgorithmsPreferences) > 0 {
 		sigAlgs := slices.Clone(c.SignatureAlgorithmsPreferences)
-		for i, sigAlg := range sigAlgs {
-			if !isGREASE(sigAlg) {
-				continue
-			}
-
-			sigAlgs[i] = c.GREASE[SignatureScheme]()
-		}
+		c.setGREASE(sigAlgs)
 		return sigAlgs
 	}
 
@@ -1677,13 +1648,7 @@ func (c *Config) delegatedCredentialPreferences() []SignatureScheme {
 
 	if len(c.DelegatedCredentialPreferences) > 0 {
 		sigAlgs := slices.Clone(c.DelegatedCredentialPreferences)
-		for i, sigAlg := range sigAlgs {
-			if !isGREASE(sigAlg) {
-				continue
-			}
-
-			sigAlgs[i] = c.GREASE[SignatureScheme]()
-		}
+		c.setGREASE(sigAlgs)
 		return sigAlgs
 	}
 
@@ -1692,8 +1657,8 @@ func (c *Config) delegatedCredentialPreferences() []SignatureScheme {
 
 // mutualVersion returns the protocol version to use given the advertised
 // versions of the peer. The highest supported version is preferred.
-func (c *Config) mutualVersion(isClient, isQUIC bool, peerVersions []uint16) (uint16, bool) {
-	supportedVersions := c.supportedVersions(isClient, isQUIC)
+func (c *Config) mutualVersion(isQUIC bool, peerVersions []uint16) (uint16, bool) {
+	supportedVersions := c.supportedVersions(false, isQUIC, false)
 	for _, v := range supportedVersions {
 		if isGREASE(v) {
 			continue
@@ -1702,7 +1667,6 @@ func (c *Config) mutualVersion(isClient, isQUIC bool, peerVersions []uint16) (ui
 		if slices.Contains(peerVersions, v) {
 			return v, true
 		}
-
 	}
 	return 0, false
 }
@@ -1775,7 +1739,7 @@ func (chi *ClientHelloInfo) SupportsCertificate(c *Certificate) error {
 	if config == nil {
 		config = &Config{}
 	}
-	vers, ok := config.mutualVersion(roleServer, chi.isQUIC, chi.SupportedVersions)
+	vers, ok := config.mutualVersion(chi.isQUIC, chi.SupportedVersions)
 	if !ok {
 		return errors.New("no mutually supported protocol versions")
 	}
@@ -1999,7 +1963,7 @@ func (c *Config) updateClientHelloPadding(m *clientHelloMsg, helloRetryRequest b
 
 	length, ok := c.ClientHelloPadding(PaddingRequest{
 		UnpaddedLength:    m.getUnpaddedLength(),
-		HelloInner:        m.echInner(),
+		InnerHello:        m.isInnerHello(),
 		HelloRetryRequest: helloRetryRequest,
 		QUIC:              len(m.sessionId) == 0,
 	})
@@ -2024,27 +1988,22 @@ func (c *Config) shuffleExtensions(m *clientHelloMsg) {
 }
 
 func (c *Config) extensions() []Extension {
-	if c.Extensions != nil {
-		return c.Extensions
+	switch {
+	case c.Extensions != nil:
+		return cloneExtensions(c.Extensions)
+	case c.Defaults.AllSupportedExtensions:
+		return fullExtensions()
+	default:
+		return defaultExtensions()
 	}
-
-	if c.Defaults.AllSupportedExtensions {
-		return fullExtensions
-	}
-
-	return defaultExtensions
 }
 
-func (c *Config) echConfig() *ECHConfig {
+func (c *Config) clientECHConfig() *ECHConfig {
 	if c.EncryptedClientHelloConfig != nil {
 		return c.EncryptedClientHelloConfig
 	}
 
-	if c.Defaults.AllSupportedExtensions {
-		return fullEncryptedClientHelloConfig
-	}
-
-	return defaultEncryptedClientHelloConfig
+	return defaultEncryptedClientHelloConfig()
 }
 
 const (

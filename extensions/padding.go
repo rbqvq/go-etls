@@ -4,7 +4,10 @@
 
 package extensions
 
-import "golang.org/x/crypto/cryptobyte"
+import (
+	"gitlab.com/go-extension/tls/constants"
+	"golang.org/x/crypto/cryptobyte"
+)
 
 var _ Extension = (*Padding)(nil)
 
@@ -12,15 +15,15 @@ type Padding struct {
 	Length uint16
 }
 
-func (*Padding) ExtensionId() uint16 {
-	return extensionPadding
+func (*Padding) ID() uint16 {
+	return constants.ExtensionPadding
 }
 
-func (*Padding) NegotiatedVersion(vers uint16) {}
+func (*Padding) Initialize(conn Conn) {}
 
-func (*Padding) Negotiate(messageType uint8, echInner bool) bool {
+func (*Padding) Use(messageType uint8, isInnerHello bool) bool {
 	switch messageType {
-	case typeClientHello:
+	case constants.TypeClientHello:
 		// RFC 7685, Section 3
 		return true
 	default:
@@ -28,17 +31,17 @@ func (*Padding) Negotiate(messageType uint8, echInner bool) bool {
 	}
 }
 
-func (extension *Padding) Marshal(messageType uint8, echInner bool, b *cryptobyte.Builder) {
+func (extension *Padding) Marshal(messageType uint8, isInnerHello bool, b *cryptobyte.Builder) {
 	switch messageType {
-	case typeClientHello:
+	case constants.TypeClientHello:
 		// RFC 7685, Section 3
 		b.AddBytes(make([]byte, extension.Length))
 	}
 }
 
-func (extension *Padding) Len(messageType uint8, echInner bool) int {
+func (extension *Padding) Len(messageType uint8, isInnerHello bool) int {
 	switch messageType {
-	case typeClientHello:
+	case constants.TypeClientHello:
 		// RFC 7685, Section 3
 		return int(extension.Length)
 	default:
@@ -46,13 +49,13 @@ func (extension *Padding) Len(messageType uint8, echInner bool) int {
 	}
 }
 
-func (extension *Padding) Unmarshal(messageType uint8, echAccepted bool, b cryptobyte.String, _ *State) (bool, error) {
+func (extension *Padding) Unmarshal(messageType uint8, extData cryptobyte.String) (bool, error) {
 	switch messageType {
-	case typeClientHello:
+	case constants.TypeClientHello:
 		// RFC 7685, Section 3
-		n := len(b)
+		n := len(extData)
 		extension.Length = uint16(n)
-		return b.Skip(n), nil
+		return extData.Skip(n), nil
 	default:
 		return false, nil
 	}

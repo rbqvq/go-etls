@@ -5,6 +5,7 @@
 package extensions
 
 import (
+	"gitlab.com/go-extension/tls/constants"
 	"golang.org/x/crypto/cryptobyte"
 )
 
@@ -24,30 +25,30 @@ type GREASE struct {
 	Data []byte
 }
 
-func (extension *GREASE) ExtensionId() uint16 {
+func (extension *GREASE) ID() uint16 {
 	return extension.Id
 }
 
-func (*GREASE) NegotiatedVersion(vers uint16) {}
+func (*GREASE) Initialize(conn Conn) {}
 
-func (extension *GREASE) Negotiate(messageType uint8, echInner bool) bool {
+func (extension *GREASE) Use(messageType uint8, isInnerHello bool) bool {
 	switch messageType {
-	case typeClientHello:
+	case constants.TypeClientHello:
 		// RFC 8701, Section 3.1
 		return true
-	case typeCertificateRequest, typeNewSessionTicket:
+	case constants.TypeCertificateRequest, constants.TypeNewSessionTicket:
 		// RFC 8701, Section 3.2
 		return extension.Type == messageType
 	default:
 		return false
 	}
 }
-func (extension *GREASE) Marshal(messageType uint8, echInner bool, b *cryptobyte.Builder) {
+func (extension *GREASE) Marshal(messageType uint8, isInnerHello bool, b *cryptobyte.Builder) {
 	switch messageType {
-	case typeClientHello:
+	case constants.TypeClientHello:
 		// RFC 8701, Section 3.1
 		b.AddBytes(extension.Data)
-	case typeCertificateRequest, typeNewSessionTicket:
+	case constants.TypeCertificateRequest, constants.TypeNewSessionTicket:
 		// RFC 8701, Section 3.2
 		if extension.Type != messageType {
 			return
@@ -56,12 +57,12 @@ func (extension *GREASE) Marshal(messageType uint8, echInner bool, b *cryptobyte
 	}
 }
 
-func (extension *GREASE) Len(messageType uint8, echInner bool) int {
+func (extension *GREASE) Len(messageType uint8, isInnerHello bool) int {
 	switch messageType {
-	case typeClientHello:
+	case constants.TypeClientHello:
 		// RFC 8701, Section 3.1
 		return len(extension.Data)
-	case typeCertificateRequest, typeNewSessionTicket:
+	case constants.TypeCertificateRequest, constants.TypeNewSessionTicket:
 		// RFC 8701, Section 3.2
 		if extension.Type != messageType {
 			return 0
@@ -72,19 +73,8 @@ func (extension *GREASE) Len(messageType uint8, echInner bool) int {
 	}
 }
 
-func (extension *GREASE) Unmarshal(messageType uint8, echAccepted bool, b cryptobyte.String, _ *State) (bool, error) {
-	switch messageType {
-	case typeClientHello:
-		// RFC 8701, Section 3.1
-		return b.ReadBytes(&extension.Data, len(b)), nil
-	case typeCertificateRequest, typeNewSessionTicket:
-		// RFC 8701, Section 3.2
-		extension.Type = messageType
-		return b.ReadBytes(&extension.Data, len(b)), nil
-	default:
-		// Don't fail on incompatible message types for compatibility.
-		return true, nil
-	}
+func (extension *GREASE) Unmarshal(messageType uint8, extData cryptobyte.String) (bool, error) {
+	panic("tls: internal error: Unmarshal should not be called on a GREASE extension")
 }
 
 func (extension *GREASE) Clone() Extension {

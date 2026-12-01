@@ -140,7 +140,7 @@ func init() {
 		Certificates: nil,
 		MinVersion:   VersionTLS10,
 		MaxVersion:   VersionTLS13,
-		Extensions:   fullExtensions,
+		Extensions:   fullExtensions(),
 	}
 }
 

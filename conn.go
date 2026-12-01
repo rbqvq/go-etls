@@ -107,7 +107,7 @@ type Conn struct {
 	// serverProtocolSetting is the negotiated ALPS protocol.
 	serverProtocolSetting []byte
 	// extension state is the state storage of custom extensions.
-	extensionState *ExtensionState
+	extensionState *extensionState
 
 	// input/output
 	in, out   halfConn
@@ -278,10 +278,17 @@ func (hc *halfConn) changeCipherSpec() error {
 // setTrafficSecret sets the traffic secret for the given encryption level. setTrafficSecret
 // should not be called directly, but rather through the Conn setWriteTrafficSecret and
 // setReadTrafficSecret wrapper methods.
-func (hc *halfConn) setTrafficSecret(suite *cipherSuiteTLS13, level QUICEncryptionLevel, secret []byte, limit uint16) {
-	hc.limit = limit
+//
+// TLS record protection is not used by QUIC (RFC 9001, Section 4.1.3), so for
+// QUIC connections no record protection keys are derived.
+func (hc *halfConn) setTrafficSecret(suite *cipherSuiteTLS13, level QUICEncryptionLevel, secret []byte, isQUIC bool, limit uint16) {
 	hc.trafficSecret = secret
 	hc.level = level
+	if isQUIC {
+		return
+	}
+
+	hc.limit = limit
 	hc.key, hc.iv = suite.trafficKey(secret)
 	hc.cipher = suite.aead(hc.key, hc.iv)
 	clear(hc.seq[:])
@@ -1993,7 +2000,15 @@ func (c *Conn) handshakeContext(ctx context.Context) (ret error) {
 		close(c.quic.signalc)
 	}
 
-	return c.handshakeErr
+	if c.handshakeErr != nil {
+		return c.handshakeErr
+	}
+
+	if fn := c.config.behavior().Transport; fn != nil {
+		fn(c.conn, c.connectionStateLocked())
+	}
+
+	return nil
 }
 
 // ConnectionState returns basic TLS details about the connection.
@@ -2016,7 +2031,7 @@ func (c *Conn) connectionStateLocked() ConnectionState {
 	state.NegotiatedProtocol = c.clientProtocol
 	state.ClientProtocolSetting = c.clientProtocolSetting
 	state.ServerProtocolSetting = c.serverProtocolSetting
-	state.ExtensionState = c.extensionState
+	state.Extensions = c.extensionState
 	state.DidResume = c.didResume
 	state.HelloRetryRequest = c.didHRR
 	state.testingOnlyPeerSignatureAlgorithm = c.peerSigAlg
@@ -2093,7 +2108,7 @@ func (c *Conn) setReadTrafficSecret(suite *cipherSuiteTLS13, level QUICEncryptio
 		}
 		return errors.New("tls: handshake buffer not empty before setting read traffic secret")
 	}
-	c.in.setTrafficSecret(suite, level, secret, limit)
+	c.in.setTrafficSecret(suite, level, secret, c.quic != nil, limit)
 	if c.quic != nil {
 		c.quicSetReadSecret(level, suite.id, secret)
 	}
@@ -2104,7 +2119,7 @@ func (c *Conn) setReadTrafficSecret(suite *cipherSuiteTLS13, level QUICEncryptio
 // being called at the same time as setReadTrafficSecret, the caller must ensure the call
 // to setWriteTrafficSecret happens first so any alerts are sent at the write level.
 func (c *Conn) setWriteTrafficSecret(suite *cipherSuiteTLS13, level QUICEncryptionLevel, secret []byte, limit uint16) {
-	c.out.setTrafficSecret(suite, level, secret, limit)
+	c.out.setTrafficSecret(suite, level, secret, c.quic != nil, limit)
 	if c.quic != nil {
 		c.quicSetWriteSecret(level, suite.id, secret)
 	}

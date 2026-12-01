@@ -219,7 +219,7 @@ func (hc *halfConn) kernelCipher(cipherSuite uint16, isRX bool) kernelCrypto {
 			return nil
 		}
 
-		if hc.limit < maxPlaintext+1 && !kernel.TLS_TX_MAX_PAYLOAD {
+		if hc.limit < maxPlaintextTLS13 && !kernel.TLS_TX_MAX_PAYLOAD {
 			return nil
 		}
 	default:

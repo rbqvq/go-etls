@@ -26,90 +26,96 @@ func fullCurvePreferences() []CurveID {
 	}
 }
 
-var fullInnerExtensions = []Extension{
-	&extensions.ServerNameIndication{},
-	&extensions.SCT{},
-	&extensions.EarlyData{},
-	&extensions.QUICTransportParameters{},
-	&extensions.EncryptedClientHello{},
+func fullInnerExtensions() []Extension {
+	return []Extension{
+		&extensions.ServerNameIndication{},
+		&extensions.SCT{},
+		&extensions.EarlyData{},
+		&extensions.QUICTransportParameters{},
+		&extensions.EncryptedClientHello{},
 
-	&extensions.ECHOuter{},
+		&extensions.ECHOuter{},
 
-	&extensions.PreSharedKey{},
+		&extensions.PreSharedKey{},
+	}
 }
 
-var fullOuterExtensions = []Extension{
-	&extensions.ServerNameIndication{},
-	&extensions.SCT{},
-	&extensions.EarlyData{},
-	&extensions.QUICTransportParameters{},
-	&extensions.EncryptedClientHello{},
+func fullOuterExtensions() []Extension {
+	return []Extension{
+		&extensions.ServerNameIndication{},
+		&extensions.SCT{},
+		&extensions.EarlyData{},
+		&extensions.QUICTransportParameters{},
+		&extensions.EncryptedClientHello{},
 
-	&extensions.StatusRequest{},
-	&extensions.SupportedGroups{},
-	&extensions.SignatureAlgorithms{},
-	&extensions.SignatureAlgorithmsCert{},
-	&extensions.ALPN{},
-	&extensions.SupportedVersions{},
-	&extensions.Cookie{},
-	&extensions.KeyShare{},
-	&extensions.PSKModes{},
-	&extensions.ALPS{},
-	&extensions.CompressedCertificate{},
-	&extensions.DelegatedCredentials{},
-	&extensions.RecordSizeLimit{},
+		&extensions.StatusRequest{},
+		&extensions.SupportedGroups{},
+		&extensions.SignatureAlgorithms{},
+		&extensions.SignatureAlgorithmsCert{},
+		&extensions.CertificateAuthorities{},
+		&extensions.ALPN{},
+		&extensions.SupportedVersions{},
+		&extensions.Cookie{},
+		&extensions.KeyShare{},
+		&extensions.PSKModes{},
+		&extensions.ALPS{},
+		&extensions.CompressedCertificate{},
+		&extensions.DelegatedCredentials{},
+		&extensions.CertificateAuthorities{},
+		&extensions.RecordSizeLimit{},
 
-	&extensions.Padding{},
+		&extensions.Padding{},
+	}
 }
 
-var fullCompressedExtensions = []Extension{
-	&extensions.StatusRequest{},
-	&extensions.SupportedGroups{},
-	&extensions.SignatureAlgorithms{},
-	&extensions.SignatureAlgorithmsCert{},
-	&extensions.ALPN{},
-	&extensions.SupportedVersions{},
-	&extensions.Cookie{},
-	&extensions.KeyShare{},
-	&extensions.PSKModes{},
-	&extensions.ALPS{},
-	&extensions.CompressedCertificate{},
-	&extensions.DelegatedCredentials{},
-	&extensions.RecordSizeLimit{},
+func fullCompressedExtensions() []Extension {
+	return []Extension{
+		&extensions.StatusRequest{},
+		&extensions.SupportedGroups{},
+		&extensions.SignatureAlgorithms{},
+		&extensions.SignatureAlgorithmsCert{},
+		&extensions.CertificateAuthorities{},
+		&extensions.ALPN{},
+		&extensions.SupportedVersions{},
+		&extensions.Cookie{},
+		&extensions.KeyShare{},
+		&extensions.PSKModes{},
+		&extensions.ALPS{},
+		&extensions.CompressedCertificate{},
+		&extensions.DelegatedCredentials{},
+		&extensions.RecordSizeLimit{},
+	}
 }
 
-var fullExtensions = []Extension{
-	&extensions.ServerNameIndication{},
-	&extensions.SupportedPoints{},
-	&extensions.SessionTicket{},
-	&extensions.RenegotiationInfo{},
-	&extensions.ExtendedMasterSecret{},
-	&extensions.EncryptThenMac{},
-	&extensions.SCT{},
-	&extensions.EarlyData{},
-	&extensions.QUICTransportParameters{},
-	&extensions.EncryptedClientHello{},
+func fullExtensions() []Extension {
+	return []Extension{
+		&extensions.ServerNameIndication{},
+		&extensions.SupportedPoints{},
+		&extensions.SessionTicket{},
+		&extensions.RenegotiationInfo{},
+		&extensions.ExtendedMasterSecret{},
+		&extensions.EncryptThenMAC{},
+		&extensions.SCT{},
+		&extensions.EarlyData{},
+		&extensions.QUICTransportParameters{},
+		&extensions.EncryptedClientHello{},
 
-	&extensions.StatusRequest{},
-	&extensions.SupportedGroups{},
-	&extensions.SignatureAlgorithms{},
-	&extensions.SignatureAlgorithmsCert{},
-	&extensions.ALPN{},
-	&extensions.SupportedVersions{},
-	&extensions.Cookie{},
-	&extensions.KeyShare{},
-	&extensions.PSKModes{},
-	&extensions.ALPS{},
-	&extensions.CompressedCertificate{},
-	&extensions.DelegatedCredentials{},
-	&extensions.RecordSizeLimit{},
+		&extensions.StatusRequest{},
+		&extensions.SupportedGroups{},
+		&extensions.SignatureAlgorithms{},
+		&extensions.SignatureAlgorithmsCert{},
+		&extensions.CertificateAuthorities{},
+		&extensions.ALPN{},
+		&extensions.SupportedVersions{},
+		&extensions.Cookie{},
+		&extensions.KeyShare{},
+		&extensions.PSKModes{},
+		&extensions.ALPS{},
+		&extensions.CompressedCertificate{},
+		&extensions.DelegatedCredentials{},
+		&extensions.RecordSizeLimit{},
 
-	&extensions.Padding{},
-	&extensions.PreSharedKey{},
-}
-
-var fullEncryptedClientHelloConfig = &ECHConfig{
-	InnerExtensions:      fullInnerExtensions,
-	OuterExtensions:      fullOuterExtensions,
-	CompressedExtensions: fullCompressedExtensions,
+		&extensions.Padding{},
+		&extensions.PreSharedKey{},
+	}
 }
