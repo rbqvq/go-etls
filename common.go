@@ -1579,7 +1579,6 @@ func (c *Config) keySharePreferences(version uint16) []CurveID {
 	}
 
 	supportedCurves := c.curvePreferences(version)
-
 	if c == nil || len(c.KeySharePreferences) == 0 {
 		keySharePreferences := make([]CurveID, 0, 2)
 		for _, curveID := range supportedCurves {
@@ -1594,9 +1593,16 @@ func (c *Config) keySharePreferences(version uint16) []CurveID {
 			}
 
 			curveID = curveForHybrid(curveID)
-			if slices.Contains(supportedCurves, curveID) {
-				keySharePreferences = append(keySharePreferences, curveID)
+			switch curveID {
+			case X25519, CurveP256, CurveSM2:
+				// See https://go.dev/issues/83641
+				curveID = CurveP384
 			}
+			if !slices.Contains(supportedCurves, curveID) {
+				break
+			}
+
+			keySharePreferences = append(keySharePreferences, curveID)
 			break
 		}
 		return keySharePreferences
