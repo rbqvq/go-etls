@@ -2013,6 +2013,9 @@ const (
 	keyLogLabelServerHandshake = "SERVER_HANDSHAKE_TRAFFIC_SECRET"
 	keyLogLabelClientTraffic   = "CLIENT_TRAFFIC_SECRET_0"
 	keyLogLabelServerTraffic   = "SERVER_TRAFFIC_SECRET_0"
+	keyLogLabelECHSecret       = "ECH_SECRET"
+	keyLogLabelECHConfig       = "ECH_CONFIG"
+	keyLogLabelExporterClient  = "EXPORTER_SECRET"
 )
 
 func (c *Config) writeKeyLog(label string, clientRandom, secret []byte) error {

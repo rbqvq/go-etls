@@ -6,12 +6,12 @@ package tls
 
 import (
 	"bytes"
-	"crypto/hpke"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	"gitlab.com/go-extension/tls/internal/hpke"
 	"golang.org/x/crypto/cryptobyte"
 )
 
@@ -635,7 +635,7 @@ func (c *Conn) processECHClientHello(outer *clientHelloMsg, echKeys []EncryptedC
 			return nil, nil, fmt.Errorf("tls: invalid EncryptedClientHelloKey Config AEAD: %s", err)
 		}
 		info := append([]byte("tls ech\x00"), echKey.Config...)
-		hpkeContext, err := hpke.NewRecipient(encap, echPriv, kdf, aead, info)
+		sharedSecret, hpkeContext, err := hpke.NewRecipientWithSharedSecret(encap, echPriv, kdf, aead, info)
 		if err != nil {
 			// attempt next trial decryption
 			continue
@@ -658,8 +658,14 @@ func (c *Conn) processECHClientHello(outer *clientHelloMsg, echKeys []EncryptedC
 			c.sendAlert(alertIllegalParameter)
 			return nil, nil, errInvalidECHExt
 		}
-
 		c.echAccepted = true
+
+		if err := c.config.writeKeyLog(keyLogLabelECHConfig, outer.random, config.raw); err != nil {
+			return nil, nil, err
+		}
+		if err := c.config.writeKeyLog(keyLogLabelECHSecret, outer.random, sharedSecret); err != nil {
+			return nil, nil, err
+		}
 
 		return echInner, &echServerContext{
 			hpkeContext: hpkeContext,

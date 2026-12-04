@@ -11,7 +11,6 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
-	"crypto/hpke"
 	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/subtle"
@@ -26,6 +25,7 @@ import (
 	"time"
 
 	"gitlab.com/go-extension/tls/extensions"
+	"gitlab.com/go-extension/tls/internal/hpke"
 	"gitlab.com/go-extension/tls/internal/tls13"
 )
 
@@ -321,17 +321,34 @@ cipherSuiteLoop:
 		}
 		ech.innerHello.supportedVersions = slices.DeleteFunc(ech.innerHello.supportedVersions, func(v uint16) bool { return !isGREASE(v) && v < VersionTLS13 })
 
+		var sharedSecret []byte
 		info := append([]byte("tls ech\x00"), ech.config.raw...)
-		ech.encapsulatedKey, ech.hpkeContext, err = hpke.NewSender(echPK, kdf, aead, info)
+		sharedSecret, ech.encapsulatedKey, ech.hpkeContext, err = hpke.NewSenderWithSharedSecret(echPK, kdf, aead, info)
 		if err != nil {
+			return nil, nil, nil, err
+		}
+		// Overwrite the server name in the outer hello with the public facing
+		// name.
+		hello.serverName = string(ech.config.PublicName)
+		// Generate a new random for the outer hello.
+		hello.random = make([]byte, 32)
+		_, err = io.ReadFull(c.config.rand(), hello.random)
+		if err != nil {
+			return nil, nil, nil, errors.New("tls: short read from Rand: " + err.Error())
+		}
+		if err := c.makeClientHelloExtensions(ech.innerHello, innerExtensions); err != nil {
 			return nil, nil, nil, err
 		}
 		if err := c.makeClientHelloExtensions(hello, outerExtensions); err != nil {
 			return nil, nil, nil, err
 		}
-		if err := c.makeClientHelloExtensions(ech.innerHello, innerExtensions); err != nil {
+		if err := c.config.writeKeyLog(keyLogLabelECHConfig, hello.random, echConfig.raw); err != nil {
 			return nil, nil, nil, err
 		}
+		if err := c.config.writeKeyLog(keyLogLabelECHSecret, hello.random, sharedSecret); err != nil {
+			return nil, nil, nil, err
+		}
+
 		return hello, keyShareKeys, ech, nil
 	case clientECHConfig.Disabled:
 	case clientECHConfig.Dummy != nil:
@@ -415,16 +432,6 @@ handshake_failed:
 
 func (c *Conn) setupClientHello(hello *clientHelloMsg, ech *echClientContext) error {
 	if ech != nil {
-		// Overwrite the server name in the outer hello with the public facing
-		// name.
-		hello.serverName = string(ech.config.PublicName)
-		// Generate a new random for the outer hello.
-		hello.random = make([]byte, 32)
-		_, err := io.ReadFull(c.config.rand(), hello.random)
-		if err != nil {
-			return errors.New("tls: short read from Rand: " + err.Error())
-		}
-
 		if err := c.config.computeAndUpdateOuterECHExtension(hello, ech.innerHello, ech, true); err != nil {
 			return err
 		}

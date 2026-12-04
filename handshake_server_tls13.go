@@ -10,7 +10,6 @@ import (
 	"crypto"
 	"crypto/hkdf"
 	"crypto/hmac"
-	"crypto/hpke"
 	"crypto/rsa"
 	"errors"
 	"fmt"
@@ -23,6 +22,7 @@ import (
 	ehash "gitlab.com/go-extension/hash"
 	"gitlab.com/go-extension/tls/extensions"
 	"gitlab.com/go-extension/tls/internal/byteorder"
+	"gitlab.com/go-extension/tls/internal/hpke"
 	"gitlab.com/go-extension/tls/internal/tls13"
 )
 
