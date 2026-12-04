@@ -10,6 +10,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -240,31 +241,52 @@ func (cert *Certificate) NewDelegatedCredential(isClient bool, notAfter time.Tim
 	var publicKey crypto.PublicKey
 	switch certVerifyAlgorithm {
 	case ECDSAWithP256AndSHA256:
-		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
 			return fail(err)
 		}
-		privateKey = key
-		publicKey = key.Public()
+		privateKey = priv
+		publicKey = priv.Public()
 	case ECDSAWithP384AndSHA384:
-		key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+		priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 		if err != nil {
 			return fail(err)
 		}
-		privateKey = key
-		publicKey = key.Public()
+		privateKey = priv
+		publicKey = priv.Public()
 	case ECDSAWithP521AndSHA512:
-		key, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+		priv, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
 		if err != nil {
 			return fail(err)
 		}
-		privateKey = key
-		publicKey = key.Public()
+		privateKey = priv
+		publicKey = priv.Public()
 	case Ed25519:
 		publicKey, privateKey, err = ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			return fail(err)
 		}
+	case MLDSA44:
+		priv, err := mldsa.GenerateKey(mldsa.MLDSA44())
+		if err != nil {
+			return fail(err)
+		}
+		privateKey = priv
+		publicKey = priv.Public()
+	case MLDSA65:
+		priv, err := mldsa.GenerateKey(mldsa.MLDSA65())
+		if err != nil {
+			return fail(err)
+		}
+		privateKey = priv
+		publicKey = priv.Public()
+	case MLDSA87:
+		priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
+		if err != nil {
+			return fail(err)
+		}
+		privateKey = priv
+		publicKey = priv.Public()
 	default:
 		return fail(fmt.Errorf("tls: unsupported certVerifyAlgorithm for delegated credential: %s", certVerifyAlgorithm))
 	}
@@ -407,6 +429,14 @@ func (cert *Certificate) DelegatedCredentialKeyPair(dcPEMBlock, keyPEMBlock []by
 			return fail(errors.New("tls: private key type does not match public key type"))
 		}
 		if !bytes.Equal(priv.Public().(ed25519.PublicKey), pub) {
+			return fail(errors.New("tls: private key does not match public key"))
+		}
+	case *mldsa.PublicKey:
+		priv, ok := delegatedCredential.PrivateKey.(*mldsa.PrivateKey)
+		if !ok {
+			return fail(errors.New("tls: private key type does not match public key type"))
+		}
+		if !bytes.Equal(priv.Public().(*mldsa.PublicKey).Bytes(), pub.Bytes()) {
 			return fail(errors.New("tls: private key does not match public key"))
 		}
 	default:

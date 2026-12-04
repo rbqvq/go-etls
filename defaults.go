@@ -51,6 +51,9 @@ func defaultSupportedSignatureAlgorithms() []SignatureScheme {
 // CertificateRequest. This excludes 'rsa_pss_rsae_' and 'rsa_pkc1s_' algorithms.
 func defaultSupportedSignatureAlgorithmsDC() []SignatureScheme {
 	return []SignatureScheme{
+		MLDSA44,
+		MLDSA65,
+		MLDSA87,
 		ECDSAWithP256AndSHA256,
 		Ed25519,
 		ECDSAWithP384AndSHA384,
