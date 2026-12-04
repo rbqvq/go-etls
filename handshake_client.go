@@ -654,6 +654,9 @@ func (c *Conn) loadSession(outer *clientHelloMsg, ech *echClientContext) (
 			}
 		}
 
+		// If SuppressSessionTicketIfPSK is true and we are using a PSK, don't include the session ticket extension.
+		outer.ticketSupported = !c.config.SuppressSessionTicketIfPSK
+
 		// Set the pre_shared_key extension. See RFC 8446, Section 4.2.11.1.
 		ticketAge := c.config.time().Sub(time.Unix(int64(session.createdAt), 0))
 		identity := pskIdentity{

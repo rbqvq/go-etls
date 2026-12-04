@@ -897,6 +897,12 @@ type Config struct {
 	// terminating connections for the same host, use SetSessionTicketKeys.
 	SessionTicketKey [32]byte
 
+	// SuppressSessionTicketIfPSK controls whether the session_ticket
+	// extension is omitted from ClientHello when a pre_shared_key is used.
+	//
+	// When true and PSK resumption is active, session_ticket is not emitted.
+	SuppressSessionTicketIfPSK bool
+
 	// ClientSessionCache is a cache of ClientSessionState entries for TLS
 	// session resumption. It is only used by clients.
 	ClientSessionCache ClientSessionCache
@@ -1284,6 +1290,7 @@ func (c *Config) Clone() *Config {
 		PreferServerCipherSuites:            c.PreferServerCipherSuites,
 		SessionTicketsDisabled:              c.SessionTicketsDisabled,
 		SessionTicketKey:                    c.SessionTicketKey,
+		SuppressSessionTicketIfPSK:          c.SuppressSessionTicketIfPSK,
 		ClientSessionCache:                  c.ClientSessionCache,
 		UnwrapSession:                       c.UnwrapSession,
 		WrapSession:                         c.WrapSession,

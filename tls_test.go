@@ -952,6 +952,8 @@ func TestCloneNonFuncFields(t *testing.T) {
 			f.Set(reflect.ValueOf([]uint16{VersionTLS12}))
 		case "SessionTicketKey":
 			f.Set(reflect.ValueOf([32]byte{}))
+		case "SuppressSessionTicketIfPSK":
+			f.Set(reflect.ValueOf(true))
 		case "DelegatedCredential", "EncryptThenMAC", "PreferCipherSuites":
 			f.Set(reflect.ValueOf(true))
 		case "CipherSuites":
