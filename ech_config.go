@@ -127,6 +127,7 @@ func (c *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg) err
 	// Any extensions which have changed in hello, but are mirrored in the
 	// outer hello and compressed, need to be copied to the outer hello, so
 	// they can be properly decompressed by the server
+	outer.cookie = inner.cookie       // HRR
 	outer.keyShares = inner.keyShares // HRR
 	outer.pskModes = inner.pskModes
 	outer.earlyData = inner.earlyData
