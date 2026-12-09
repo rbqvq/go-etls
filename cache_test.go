@@ -4,14 +4,20 @@
 package tls
 
 import (
+	"crypto/x509"
 	"encoding/pem"
 	"runtime"
 	"testing"
 	"time"
+	"weak"
+
+	"github.com/puzpuzpuz/xsync/v4"
 )
 
 func TestWeakCertCache(t *testing.T) {
-	wcc := weakCertCache{}
+	wcc := weakCertCache{
+		cache: xsync.NewMap[string, weak.Pointer[x509.Certificate]](),
+	}
 	p, _ := pem.Decode([]byte(testRSA2048CertPEM))
 	if p == nil {
 		t.Fatal("Failed to decode certificate")
@@ -29,7 +35,7 @@ func TestWeakCertCache(t *testing.T) {
 		t.Fatal("newCert returned a unique reference for a duplicate certificate")
 	}
 
-	if _, ok := wcc.Load(string(p.Bytes)); !ok {
+	if _, ok := wcc.cache.Load(string(p.Bytes)); !ok {
 		t.Fatal("cache does not contain expected entry")
 	}
 
@@ -41,7 +47,7 @@ func TestWeakCertCache(t *testing.T) {
 			case <-timeout:
 				t.Fatal("timed out waiting for expected ref count")
 			default:
-				_, ok := wcc.Load(key)
+				_, ok := wcc.cache.Load(key)
 				if ok == present {
 					return
 				}

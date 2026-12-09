@@ -10,6 +10,7 @@ require (
 	github.com/klauspost/compress v1.20.5
 	github.com/molecule-man/go-brrr v1.3.1
 	github.com/pmorjan/kmod v1.1.1
+	github.com/puzpuzpuz/xsync/v4 v4.5.1
 	github.com/rogpeppe/go-internal v1.14.1
 	gitlab.com/go-extension/aes-ccm v0.0.0-20230221065045-e58665ef23c7
 	gitlab.com/go-extension/ffdh v0.0.0-20251208192952-367b797915cb
@@ -17,7 +18,7 @@ require (
 	gitlab.com/go-extension/io v0.0.0-20260929105507-614496a44375
 	gitlab.com/go-extension/rand v0.0.0-20261128182600-756dfcfec01a
 	gitlab.com/go-extension/utils v0.0.0-20251006173700-b62b19cda891
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/sys v0.50.0
 )
 
