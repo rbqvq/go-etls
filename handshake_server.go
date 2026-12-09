@@ -249,10 +249,11 @@ func (hs *serverHandshakeState) processClientHello() error {
 	serverRandom := hs.hello.random
 	// Downgrade protection canaries. See RFC 8446, Section 4.1.3.
 	maxVers := c.config.maxSupportedVersion(roleServer, c.quic != nil)
-	if maxVers >= VersionTLS12 && c.vers < maxVers || testingOnlyForceDowngradeCanary {
-		if c.vers == VersionTLS12 {
+	if (maxVers >= VersionTLS12 && c.vers < maxVers) || testingOnlyForceDowngradeCanary {
+		switch c.vers {
+		case VersionTLS12:
 			copy(serverRandom[24:], downgradeCanaryTLS12)
-		} else {
+		default:
 			copy(serverRandom[24:], downgradeCanaryTLS11)
 		}
 		serverRandom = serverRandom[:24]
@@ -947,20 +948,27 @@ func (hs *serverHandshakeState) sendFinished(out []byte) error {
 // certificateMsg message or a certificateMsgTLS13 message and verifies them.
 func (c *Conn) processCertsFromClient(certificate *Certificate) error {
 	certificates := certificate.Certificate
-	certs := make([]*x509.Certificate, len(certificates))
-	var err error
-	for i, asn1Data := range certificates {
-		if certs[i], err = x509.ParseCertificate(asn1Data); err != nil {
+	certs := make([]*x509.Certificate, 0, len(certificates))
+	for _, asn1Data := range certificates {
+		cert, err := x509.ParseCertificate(asn1Data)
+		if err != nil {
 			c.sendAlert(alertDecodeError)
 			return errors.New("tls: failed to parse client certificate: " + err.Error())
 		}
-		if certs[i].PublicKeyAlgorithm == x509.RSA {
-			n := certs[i].PublicKey.(*rsa.PublicKey).N.BitLen()
+		switch cert.PublicKeyAlgorithm {
+		case x509.RSA:
+			n := cert.PublicKey.(*rsa.PublicKey).N.BitLen()
 			if max, ok := checkKeySize(n); !ok {
 				c.sendAlert(alertBadCertificate)
 				return fmt.Errorf("tls: client sent certificate containing RSA key larger than %d bits", max)
 			}
+		case x509.MLDSA:
+			if c.vers < VersionTLS13 {
+				c.sendAlert(alertIllegalParameter)
+				return errors.New("tls: client certificate uses ML-DSA, which requires TLS 1.3")
+			}
 		}
+		certs = append(certs, cert)
 	}
 
 	if len(certs) == 0 && requiresClientCert(c.config.ClientAuth) {
@@ -974,14 +982,9 @@ func (c *Conn) processCertsFromClient(certificate *Certificate) error {
 
 	if len(certs) > 0 {
 		switch certs[0].PublicKey.(type) {
-		case *ecdsa.PublicKey, *rsa.PublicKey, ed25519.PublicKey:
-		case *mldsa.PublicKey:
-			if c.vers < VersionTLS13 {
-				c.sendAlert(alertIllegalParameter)
-				return errors.New("tls: client certificate uses ML-DSA, which requires TLS 1.3")
-			}
+		case *ecdsa.PublicKey, *rsa.PublicKey, ed25519.PublicKey, *mldsa.PublicKey:
 		default:
-			c.sendAlert(alertUnsupportedCertificate)
+			c.sendAlert(alertIllegalParameter)
 			return fmt.Errorf("tls: client certificate contains an unsupported public key of type %T", certs[0].PublicKey)
 		}
 
@@ -1129,7 +1132,7 @@ func (c *Conn) checkCertsFromClientResumption(sessionState *SessionState) bool {
 
 	if len(certs) > 0 {
 		switch certs[0].PublicKey.(type) {
-		case *ecdsa.PublicKey, *rsa.PublicKey, ed25519.PublicKey:
+		case *ecdsa.PublicKey, *rsa.PublicKey, ed25519.PublicKey, *mldsa.PublicKey:
 		default:
 			return false
 		}

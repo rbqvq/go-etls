@@ -403,26 +403,22 @@ func (hs *serverHandshakeStateTLS13) checkForResumption() error {
 			continue
 		}
 
+		if !testingOnlySkipClientAgeCheck {
+			clientAge := time.Duration(identity.obfuscatedTicketAge-sessionState.ageAdd) * time.Millisecond
+
+			skew := clientAge - serverAge
+			if skew < -maxSessionTicketSkewAllowance || skew > maxSessionTicketSkewAllowance {
+				continue
+			}
+		}
+
 		pskSuite := cipherSuiteTLS13ByID(sessionState.cipherSuite)
 		if pskSuite == nil || pskSuite.hash != hs.suite.hash {
 			continue
 		}
 
-		// PSK connections don't re-establish client certificates, but carry
-		// them over in the session ticket. Ensure the presence of client certs
-		// in the ticket is consistent with the configured requirements.
-		if !c.checkCertsFromClientResumption(sessionState) {
-			continue
-		}
-
-		if c.quic != nil && c.quic.enableSessionEvents {
-			if err := c.quicResumeSession(sessionState); err != nil {
-				return err
-			}
-		}
-
-		hs.earlySecret = tls13.NewEarlySecret(hs.suite.hash.New, sessionState.secret)
-		binderKey := hs.earlySecret.ResumptionBinderKey()
+		earlySecret := tls13.NewEarlySecret(hs.suite.hash.New, sessionState.secret)
+		binderKey := earlySecret.ResumptionBinderKey()
 		// Clone the transcript in case a HelloRetryRequest was recorded.
 		transcript := cloneHash(hs.transcript, hs.suite.hash)
 		if transcript == nil {
@@ -441,7 +437,21 @@ func (hs *serverHandshakeStateTLS13) checkForResumption() error {
 			return errors.New("tls: invalid PSK binder")
 		}
 
+		// PSK connections don't re-establish client certificates, but carry
+		// them over in the session ticket. Ensure the presence of client certs
+		// in the ticket is consistent with the configured requirements.
+		if !c.checkCertsFromClientResumption(sessionState) {
+			continue
+		}
+
+		if c.quic != nil && c.quic.enableSessionEvents {
+			if err := c.quicResumeSession(sessionState); err != nil {
+				return err
+			}
+		}
+
 		c.didResume = true
+		hs.earlySecret = earlySecret
 		hs.hello.selectedIdentityPresent = true
 		hs.hello.selectedIdentity = uint16(i)
 		hs.sessionState = sessionState
@@ -455,11 +465,6 @@ func (hs *serverHandshakeStateTLS13) checkForResumption() error {
 		}
 
 		if !c.allowEarlyData() {
-			return nil
-		}
-
-		clientAge := time.Duration(identity.obfuscatedTicketAge-sessionState.ageAdd) * time.Millisecond
-		if ageDiff := clientAge - serverAge; ageDiff > maxSessionTicketSkewAllowance || ageDiff < -maxSessionTicketSkewAllowance {
 			return nil
 		}
 

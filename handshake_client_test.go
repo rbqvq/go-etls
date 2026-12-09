@@ -968,6 +968,9 @@ func testResumption(t *testing.T, version uint16) {
 		t.Fatal("ticket didn't change after resumption")
 	}
 
+	testingOnlySkipClientAgeCheck = true
+	defer func() { testingOnlySkipClientAgeCheck = false }()
+
 	// An old session ticket is replaced with a ticket encrypted with a fresh key.
 	ticket = getTicket()
 	serverConfig.Time = func() time.Time { return testTime().Add(24*time.Hour + time.Minute) }
@@ -985,6 +988,7 @@ func testResumption(t *testing.T, version uint16) {
 	}
 
 	serverConfig.Time = testTime // reset the time back
+	clientConfig.Time = testTime // reset the time back
 	key1 := randomKey()
 	serverConfig.SetSessionTicketKeys([][32]byte{key1})
 

@@ -1320,21 +1320,27 @@ func checkKeySize(n int) (max int, ok bool) {
 // verifyServerCertificate parses and verifies the provided chain, setting
 // c.verifiedChains and c.peerCertificates or sending the appropriate alert.
 func (c *Conn) verifyServerCertificate(certificates [][]byte) error {
-	certs := make([]*x509.Certificate, len(certificates))
-	for i, asn1Data := range certificates {
+	certs := make([]*x509.Certificate, 0, len(certificates))
+	for _, asn1Data := range certificates {
 		cert, err := globalCertCache.newCert(asn1Data)
 		if err != nil {
 			c.sendAlert(alertDecodeError)
 			return errors.New("tls: failed to parse certificate from server: " + err.Error())
 		}
-		if cert.PublicKeyAlgorithm == x509.RSA {
+		switch cert.PublicKeyAlgorithm {
+		case x509.RSA:
 			n := cert.PublicKey.(*rsa.PublicKey).N.BitLen()
 			if max, ok := checkKeySize(n); !ok {
 				c.sendAlert(alertBadCertificate)
 				return fmt.Errorf("tls: server sent certificate containing RSA key larger than %d bits", max)
 			}
+		case x509.MLDSA:
+			if c.vers < VersionTLS13 {
+				c.sendAlert(alertIllegalParameter)
+				return fmt.Errorf("tls: server sent certificate containing MLDSA key, which is not supported in TLS versions before 1.3")
+			}
 		}
-		certs[i] = cert
+		certs = append(certs, cert)
 	}
 
 	echRejected := c.config.EncryptedClientHelloConfigList != nil && !c.echAccepted
@@ -1386,12 +1392,7 @@ func (c *Conn) verifyServerCertificate(certificates [][]byte) error {
 	}
 
 	switch certs[0].PublicKey.(type) {
-	case *rsa.PublicKey, *ecdsa.PublicKey, ed25519.PublicKey:
-	case *mldsa.PublicKey:
-		if c.vers < VersionTLS13 {
-			c.sendAlert(alertIllegalParameter)
-			return errors.New("tls: server's certificate uses ML-DSA, which requires TLS 1.3")
-		}
+	case *rsa.PublicKey, *ecdsa.PublicKey, ed25519.PublicKey, *mldsa.PublicKey:
 	default:
 		c.sendAlert(alertUnsupportedCertificate)
 		return fmt.Errorf("tls: server's certificate contains an unsupported type of public key: %T", certs[0].PublicKey)
@@ -1478,7 +1479,7 @@ func (c *Conn) checkServerVerifiedChain(certs []*x509.Certificate, verifiedChain
 	}
 
 	switch certs[0].PublicKey.(type) {
-	case *ecdsa.PublicKey, *rsa.PublicKey, ed25519.PublicKey:
+	case *ecdsa.PublicKey, *rsa.PublicKey, ed25519.PublicKey, *mldsa.PublicKey:
 	default:
 		return false
 	}
@@ -1497,20 +1498,17 @@ func (c *Conn) checkServerCertificate(cacheKey string, session *SessionState) bo
 	certs := session.peerCertificates
 	if len(certs) == 0 {
 		// Invalid session, delete the entry.
-		c.config.ClientSessionCache.Put(cacheKey, nil)
-		return false
+		goto drop_session
 	}
 
 	if now := c.config.time(); now.Before(certs[0].NotBefore) || now.After(certs[0].NotAfter) {
 		// Expired certificate, delete the entry.
-		c.config.ClientSessionCache.Put(cacheKey, nil)
-		return false
+		goto drop_session
 	}
 
 	if !c.checkDelegatedCredential(certs[0], session.verifiedDC) {
 		// Expired delegated credential, delete the entry.
-		c.config.ClientSessionCache.Put(cacheKey, nil)
-		return false
+		goto drop_session
 	}
 
 	// If we don't need the verify certificates right now, allow the resumption.
@@ -1525,18 +1523,20 @@ func (c *Conn) checkServerCertificate(cacheKey string, session *SessionState) bo
 	}
 
 	// The original connection had InsecureSkipVerify, while this doesn't.
-	verifiedChains := session.verifiedChains
-	if len(verifiedChains) == 0 {
+	if len(session.verifiedChains) == 0 {
 		return false
 	}
 
-	if !c.checkServerVerifiedChain(certs, verifiedChains) {
+	if !c.checkServerVerifiedChain(certs, session.verifiedChains) {
 		// No valid chains, delete the entry.
-		c.config.ClientSessionCache.Put(cacheKey, nil)
-		return false
+		goto drop_session
 	}
 
 	return true
+
+drop_session:
+	c.config.ClientSessionCache.Put(cacheKey, nil)
+	return false
 }
 
 // certificateRequestInfoFromMsg generates a CertificateRequestInfo from a TLS

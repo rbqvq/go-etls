@@ -292,6 +292,12 @@ const (
 // include downgrade canaries even if it's using its highers supported version.
 var testingOnlyForceDowngradeCanary bool
 
+// testingOnlySkipClientAgeCheck is set by tests to skip comparing the client's
+// obfuscated ticket age against the server's view of the ticket age. This lets
+// tests exercise PSK binder validation with an out-of-window client age without
+// waiting for the ticket to age or expire.
+var testingOnlySkipClientAgeCheck bool
+
 // ConnectionState records basic TLS details about the connection.
 type ConnectionState struct {
 	// Version is the TLS version used by the connection (e.g. VersionTLS12).

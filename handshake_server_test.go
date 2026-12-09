@@ -2175,8 +2175,10 @@ func TestHandshakeChainExpiryResumption(t *testing.T) {
 }
 
 func testHandshakeChainExpiryResumption(t *testing.T, version uint16) {
-	now := time.Now()
+	testingOnlySkipClientAgeCheck = true
+	defer func() { testingOnlySkipClientAgeCheck = false }()
 
+	now := time.Now()
 	createChain := func(leafNotAfter, intermediateNotAfter, rootNotAfter time.Time) (leafDER []byte, intermediate, root *x509.Certificate) {
 		tmpl := &x509.Certificate{
 			Subject:               pkix.Name{CommonName: "root"},
