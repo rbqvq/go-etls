@@ -45,4 +45,5 @@ fingerprint:
     - git clone --depth 1 https://gitlab.com/go-extension/tlsfinger.git "$WORK_DIR"
     - cd "$WORK_DIR"
     - go mod edit -replace "gitlab.com/go-extension/tls=$REPOSITORY"
+    - go mod tidy
     - go test ./... -v
