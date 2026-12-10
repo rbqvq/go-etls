@@ -924,6 +924,40 @@ func checkCurveID(want CurveID) func(ConnectionState) error {
 	}
 }
 
+// TestTLS12ServerCurvePreference checks that a TLS 1.2 server selects its
+// preferred mutual curve.
+//
+// The client offer stays the same while each test case alter the server's
+// preferences, and which curves its policy allows.
+func TestTLS12ServerCurvePreference(t *testing.T) {
+	// Build the ClientHello directly to offer P-521 before P-384.
+	clientHello := &clientHelloMsg{
+		supportedCurves:              []CurveID{CurveP256, CurveP521, CurveP384},
+		supportedSignatureAlgorithms: []SignatureScheme{ECDSAWithP256AndSHA256},
+	}
+	for _, test := range []struct {
+		kex, demote string
+		want        CurveID
+	}{
+		{"all", "1", CurveP384},
+		{"all", "0", CurveP256},
+		{"no256ecc", "0", CurveP384},
+	} {
+		t.Run(fmt.Sprintf("tlskex=%s/tlsdemote256ecc=%s", test.kex, test.demote), func(t *testing.T) {
+			setPolicy(t, test.kex, "all")
+			testenv.SetGODEBUG(t, "tlsdemote256ecc="+test.demote)
+			ka := &ecdheKeyAgreement{version: VersionTLS12}
+			_, err := ka.generateServerKeyExchange(testConfigServer.Clone(), &testECDSAP256Cert, clientHello, &serverHelloMsg{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ka.curveID != test.want {
+				t.Errorf("selected %v from %v, want %v", ka.curveID, clientHello.supportedCurves, test.want)
+			}
+		})
+	}
+}
+
 func TestHandshakeServerX25519(t *testing.T) {
 	test := &serverTest{
 		name:     "X25519",
