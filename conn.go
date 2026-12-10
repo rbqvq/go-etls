@@ -1928,13 +1928,14 @@ func (c *Conn) handshakeContext(ctx context.Context) (ret error) {
 	// this cancellation. In the former case, we need to close the connection.
 	defer cancel()
 
-	if c.quic != nil {
+	switch {
+	case c.quic != nil:
 		c.quic.ctx = handshakeCtx
 		c.quic.cancel = cancel
-	} else if ctx.Done() != nil {
+	case ctx.Done() != nil:
 		// Close the connection if ctx is canceled before the function returns.
 		stop := context.AfterFunc(ctx, func() {
-			_ = c.conn.Close()
+			c.conn.Close()
 		})
 		defer func() {
 			if !stop() {
@@ -2054,11 +2055,12 @@ func (c *Conn) connectionStateLocked() ConnectionState {
 			state.TLSUnique = c.serverFinished[:]
 		}
 	}
-	if c.config.Renegotiation != RenegotiateNever {
+	switch {
+	case c.config.Renegotiation != RenegotiateNever:
 		state.ekm = noEKMBecauseRenegotiation
-	} else if c.vers != VersionTLS13 && !c.extMasterSecret {
+	case c.vers != VersionTLS13 && !c.extMasterSecret:
 		state.ekm = noEKMBecauseNoEMS
-	} else {
+	default:
 		state.ekm = c.ekm
 	}
 	state.ECHAccepted = c.echAccepted

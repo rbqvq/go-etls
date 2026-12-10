@@ -944,6 +944,22 @@ func (hs *serverHandshakeState) sendFinished(out []byte) error {
 	return nil
 }
 
+func (c *Conn) sendAlertX509(err error) {
+	_, ok := errors.AsType[x509.UnknownAuthorityError](err)
+	if ok {
+		c.sendAlert(alertUnknownCA)
+		return
+	}
+
+	errCertificateInvalid, ok := errors.AsType[x509.CertificateInvalidError](err)
+	if ok && errCertificateInvalid.Reason == x509.Expired {
+		c.sendAlert(alertCertificateExpired)
+		return
+	}
+
+	c.sendAlert(alertBadCertificate)
+}
+
 // processCertsFromClient takes a chain of client certificates either from a
 // certificateMsg message or a certificateMsgTLS13 message and verifies them.
 func (c *Conn) processCertsFromClient(certificate *Certificate) error {
@@ -1002,13 +1018,7 @@ func (c *Conn) processCertsFromClient(certificate *Certificate) error {
 
 			chains, err := certs[0].Verify(opts)
 			if err != nil {
-				if _, ok := errors.AsType[x509.UnknownAuthorityError](err); ok {
-					c.sendAlert(alertUnknownCA)
-				} else if errCertificateInvalid, ok := errors.AsType[x509.CertificateInvalidError](err); ok && errCertificateInvalid.Reason == x509.Expired {
-					c.sendAlert(alertCertificateExpired)
-				} else {
-					c.sendAlert(alertBadCertificate)
-				}
+				c.sendAlertX509(err)
 				return &CertificateVerificationError{UnverifiedCertificates: certs, Err: err}
 			}
 

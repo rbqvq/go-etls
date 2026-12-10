@@ -1358,8 +1358,12 @@ func (c *Config) initLegacySessionTicketKeyRLocked() {
 		// session ticket key, and is only randomized in case the application
 		// reuses it for some reason.
 		copy(c.SessionTicketKey[:], deprecatedSessionTicketKey)
-	} else if !bytes.HasPrefix(c.SessionTicketKey[:], deprecatedSessionTicketKey) && len(c.sessionTicketKeys) == 0 {
+		return
+	}
+
+	if !bytes.HasPrefix(c.SessionTicketKey[:], deprecatedSessionTicketKey) && len(c.sessionTicketKeys) == 0 {
 		c.sessionTicketKeys = []ticketKey{c.ticketKeyFromBytes(c.SessionTicketKey)}
+		return
 	}
 }
 
