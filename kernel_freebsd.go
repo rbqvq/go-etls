@@ -292,17 +292,9 @@ func (c *Conn) writeKernelRecord(typ recordType, data []byte) (int, error) {
 }
 
 func (c *Conn) ReadFrom(r io.Reader) (int64, error) {
-	// interlock with Close below
-	for {
-		x := c.activeCall.Load()
-		if x&1 != 0 {
-			return 0, net.ErrClosed
-		}
-		if c.activeCall.CompareAndSwap(x, x+2) {
-			break
-		}
+	if c.isClosed.Load() {
+		return 0, net.ErrClosed
 	}
-	defer c.activeCall.Add(-2)
 
 	if err := c.Handshake(); err != nil {
 		return 0, err

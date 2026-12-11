@@ -140,9 +140,8 @@ type Conn struct {
 	rawConn  syscall.RawConn
 	platform platform
 
-	// activeCall indicates whether Close has been call in the low bit.
-	// the rest of the bits are the number of goroutines in Conn.Write.
-	activeCall atomic.Int32
+	// isClosed indicates whether Close has been call.
+	isClosed atomic.Bool
 
 	tmp [16]byte
 }
@@ -1532,17 +1531,9 @@ var (
 // has not yet completed. See [Conn.SetDeadline], [Conn.SetReadDeadline], and
 // [Conn.SetWriteDeadline].
 func (c *Conn) Write(b []byte) (int, error) {
-	// interlock with Close below
-	for {
-		x := c.activeCall.Load()
-		if x&1 != 0 {
-			return 0, net.ErrClosed
-		}
-		if c.activeCall.CompareAndSwap(x, x+2) {
-			break
-		}
+	if c.isClosed.Load() {
+		return 0, net.ErrClosed
 	}
-	defer c.activeCall.Add(-2)
 
 	if err := c.Handshake(); err != nil {
 		return 0, err
@@ -1809,22 +1800,15 @@ func (c *Conn) writeTo(w io.Writer) (int64, error) {
 
 // Close closes the connection.
 func (c *Conn) Close() error {
+	if c.isClosed.Swap(true) {
+		return net.ErrClosed
+	}
+
 	if c.attachRequired() {
 		return nil
 	}
 
-	// Interlock with Conn.Write above.
-	var x int32
-	for {
-		x = c.activeCall.Load()
-		if x&1 != 0 {
-			return net.ErrClosed
-		}
-		if c.activeCall.CompareAndSwap(x, x|1) {
-			break
-		}
-	}
-	if x != 0 {
+	if !c.out.TryLock() {
 		// io.Writer and io.Closer should not be used concurrently.
 		// If Close is called while a Write is currently in-flight,
 		// interpret that as a sign that this Close is really just
@@ -1833,6 +1817,7 @@ func (c *Conn) Close() error {
 		// waiting on handshakeMutex or the c.out mutex.
 		return c.conn.Close()
 	}
+	defer c.out.Unlock()
 
 	var alertErr error
 	if c.isWritable() {
@@ -1857,13 +1842,12 @@ func (c *Conn) CloseWrite() error {
 		return errEarlyCloseWrite
 	}
 
+	c.out.Lock()
+	defer c.out.Unlock()
 	return c.closeNotify()
 }
 
 func (c *Conn) closeNotify() error {
-	c.out.Lock()
-	defer c.out.Unlock()
-
 	if !c.closeNotifySent {
 		if behavior := c.config.behavior(); !behavior.Alert.DisableCloseNotify {
 			// Set a Write Deadline to prevent possibly blocking forever.
