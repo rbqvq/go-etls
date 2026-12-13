@@ -88,7 +88,15 @@ func fullCompressedExtensions() []Extension {
 	}
 }
 
-func fullExtensions() []Extension {
+func fullExtensions(isClient bool) []Extension {
+	if isClient {
+		return fullClientExtensions()
+	}
+
+	return fullServerExtensions()
+}
+
+func fullClientExtensions() []Extension {
 	return []Extension{
 		&extensions.ServerNameIndication{},
 		&extensions.SupportedPoints{},
@@ -118,5 +126,33 @@ func fullExtensions() []Extension {
 
 		&extensions.Padding{},
 		&extensions.PreSharedKey{},
+	}
+}
+
+func fullServerExtensions() []Extension {
+	return []Extension{
+		&extensions.StatusRequest{},
+		&extensions.SessionTicket{},
+		&extensions.RenegotiationInfo{},
+		&extensions.EncryptThenMAC{},
+		&extensions.ExtendedMasterSecret{},
+		&extensions.ALPN{},
+		&extensions.ALPS{},
+		&extensions.QUICTransportParameters{},
+		&extensions.EarlyData{},
+		&extensions.SCT{},
+		&extensions.CompressedCertificate{},
+		&extensions.SignatureAlgorithms{},
+		&extensions.SignatureAlgorithmsCert{},
+		&extensions.DelegatedCredentials{},
+		&extensions.CertificateAuthorities{},
+		&extensions.SupportedVersions{},
+		&extensions.KeyShare{},
+		&extensions.PreSharedKey{},
+		&extensions.RecordSizeLimit{},
+		&extensions.Cookie{},
+		&extensions.SupportedPoints{},
+		&extensions.EncryptedClientHello{},
+		&extensions.ServerNameIndication{},
 	}
 }

@@ -111,14 +111,14 @@ func TestRejectBadProtocolVersion(t *testing.T) {
 		testClientHelloFailure(t, config, &clientHelloMsg{
 			vers:   v,
 			random: make([]byte, 32),
-			exts:   defaultExtensions(),
+			exts:   defaultClientExtensions(),
 		}, "unsupported versions")
 	}
 	testClientHelloFailure(t, config, &clientHelloMsg{
 		vers:              VersionTLS12,
 		supportedVersions: badProtocolVersions,
 		random:            make([]byte, 32),
-		exts:              defaultExtensions(),
+		exts:              defaultClientExtensions(),
 	}, "unsupported versions")
 }
 
@@ -128,7 +128,7 @@ func TestNoSuiteOverlap(t *testing.T) {
 		random:             make([]byte, 32),
 		cipherSuites:       []uint16{0xff00},
 		compressionMethods: []uint8{compressionNone},
-		exts:               defaultExtensions(),
+		exts:               defaultClientExtensions(),
 	}
 	testClientHelloFailure(t, testConfigServer.Clone(), clientHello, "no cipher suite supported by both client and server")
 }
@@ -139,7 +139,7 @@ func TestNoCompressionOverlap(t *testing.T) {
 		random:             make([]byte, 32),
 		cipherSuites:       []uint16{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
 		compressionMethods: []uint8{0xff},
-		exts:               defaultExtensions(),
+		exts:               defaultClientExtensions(),
 	}
 	testClientHelloFailure(t, testConfigServer.Clone(), clientHello, "client does not support uncompressed connections")
 }
@@ -150,7 +150,7 @@ func TestNoRC4ByDefault(t *testing.T) {
 		random:             make([]byte, 32),
 		cipherSuites:       []uint16{TLS_RSA_WITH_RC4_128_SHA},
 		compressionMethods: []uint8{compressionNone},
-		exts:               defaultExtensions(),
+		exts:               defaultClientExtensions(),
 	}
 	serverConfig := testConfigServer.Clone()
 	// Reset the enabled cipher suites to nil in order to test the
@@ -164,7 +164,7 @@ func TestRejectSNIWithTrailingDot(t *testing.T) {
 		vers:       VersionTLS12,
 		random:     make([]byte, 32),
 		serverName: "foo.com.",
-		exts:       defaultExtensions(),
+		exts:       defaultClientExtensions(),
 	}, "decoding message")
 }
 
@@ -178,7 +178,7 @@ func TestDontSelectECDSAWithRSAKey(t *testing.T) {
 		compressionMethods: []uint8{compressionNone},
 		supportedCurves:    []CurveID{CurveP384, CurveP256},
 		supportedPoints:    []uint8{pointFormatUncompressed},
-		exts:               defaultExtensions(),
+		exts:               defaultClientExtensions(),
 	}
 	serverConfig := testConfigServer.Clone()
 	serverConfig.CipherSuites = clientHello.cipherSuites
@@ -204,7 +204,7 @@ func TestDontSelectRSAWithECDSAKey(t *testing.T) {
 		compressionMethods: []uint8{compressionNone},
 		supportedCurves:    []CurveID{CurveP384, CurveP256},
 		supportedPoints:    []uint8{pointFormatUncompressed},
-		exts:               defaultExtensions(),
+		exts:               defaultClientExtensions(),
 	}
 	serverConfig := testConfigServer.Clone()
 	serverConfig.CipherSuites = clientHello.cipherSuites
@@ -228,7 +228,7 @@ func TestRenegotiationExtension(t *testing.T) {
 		cipherSuites:                 []uint16{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
 		supportedCurves:              []CurveID{CurveP384},
 		supportedPoints:              []uint8{pointFormatUncompressed},
-		exts:                         defaultExtensions(),
+		exts:                         defaultClientExtensions(),
 	}
 
 	bufChan := make(chan []byte, 1)
@@ -351,7 +351,7 @@ func TestTLSPointFormats(t *testing.T) {
 				compressionMethods: []uint8{compressionNone},
 				supportedCurves:    tt.supportedCurves,
 				supportedPoints:    tt.supportedPoints,
-				exts:               defaultExtensions(),
+				exts:               defaultClientExtensions(),
 			}
 
 			c, s := localPipe(t)
@@ -680,9 +680,6 @@ func (test *serverTest) loadData() (flows [][]byte, err error) {
 }
 
 func (test *serverTest) run(t *testing.T, write bool) {
-	t.Skip()
-	return
-
 	var serverConn net.Conn
 	var recordingConn *recordingConn
 	var childProcess *exec.Cmd
@@ -1165,7 +1162,7 @@ func TestHandshakeServerGetCertificateExtensions(t *testing.T) {
 				keyShares:                    []keyShare{{group: CurveP384, data: pk.PublicKey().Bytes()}},
 				supportedCurves:              []CurveID{CurveP384},
 				supportedSignatureAlgorithms: []SignatureScheme{ECDSAWithP256AndSHA256},
-				exts:                         defaultExtensions(),
+				exts:                         defaultClientExtensions(),
 			}
 
 			// the clientHelloMsg initialized just above is serialized with
@@ -1219,7 +1216,7 @@ func TestHandshakeServerSNIGetCertificateError(t *testing.T) {
 		cipherSuites:       []uint16{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
 		compressionMethods: []uint8{compressionNone},
 		serverName:         "test",
-		exts:               defaultExtensions(),
+		exts:               defaultClientExtensions(),
 	}
 	testClientHelloFailure(t, serverConfig, clientHello, errMsg)
 }
@@ -1240,7 +1237,7 @@ func TestHandshakeServerEmptyCertificates(t *testing.T) {
 		random:             make([]byte, 32),
 		cipherSuites:       []uint16{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
 		compressionMethods: []uint8{compressionNone},
-		exts:               defaultExtensions(),
+		exts:               defaultClientExtensions(),
 	}
 	testClientHelloFailure(t, serverConfig, clientHello, errMsg)
 
@@ -1253,7 +1250,7 @@ func TestHandshakeServerEmptyCertificates(t *testing.T) {
 		random:             make([]byte, 32),
 		cipherSuites:       []uint16{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
 		compressionMethods: []uint8{compressionNone},
-		exts:               defaultExtensions(),
+		exts:               defaultClientExtensions(),
 	}
 	testClientHelloFailure(t, serverConfig, clientHello, "no certificates")
 }
@@ -1418,9 +1415,6 @@ func (zeroSource) Read(b []byte) (n int, err error) {
 }
 
 func benchmarkHandshakeServer(b *testing.B, version uint16, cipherSuite uint16, curve CurveID, cert []byte, key crypto.PrivateKey) {
-	b.SkipNow()
-	return
-
 	config := testConfigServer.Clone()
 
 	// cryptotest.SetGlobalRandom does not support *testing.B
@@ -1584,7 +1578,7 @@ func TestSNIGivenOnFailure(t *testing.T) {
 		cipherSuites:       []uint16{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
 		compressionMethods: []uint8{compressionNone},
 		serverName:         expectedServerName,
-		exts:               defaultExtensions(),
+		exts:               defaultClientExtensions(),
 	}
 
 	serverConfig := testConfigServer.Clone()

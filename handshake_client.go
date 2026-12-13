@@ -357,7 +357,7 @@ cipherSuiteLoop:
 		}
 	}
 
-	if err := c.makeClientHelloExtensions(hello, config.extensions()); err != nil {
+	if err := c.makeClientHelloExtensions(hello, config.extensions(roleClient)); err != nil {
 		return nil, nil, nil, err
 	}
 	return hello, keyShareKeys, nil, nil

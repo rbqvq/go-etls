@@ -160,7 +160,15 @@ func defaultCompressedExtensions() []Extension {
 	}
 }
 
-func defaultExtensions() []Extension {
+func defaultExtensions(isClient bool) []Extension {
+	if isClient {
+		return defaultClientExtensions()
+	}
+
+	return defaultServerExtensions()
+}
+
+func defaultClientExtensions() []Extension {
 	return []Extension{
 		&extensions.ServerNameIndication{},
 		&extensions.SupportedPoints{},
@@ -184,6 +192,29 @@ func defaultExtensions() []Extension {
 		&extensions.PSKModes{},
 
 		&extensions.PreSharedKey{},
+	}
+}
+
+func defaultServerExtensions() []Extension {
+	return []Extension{
+		&extensions.StatusRequest{},
+		&extensions.SessionTicket{},
+		&extensions.RenegotiationInfo{},
+		&extensions.ExtendedMasterSecret{},
+		&extensions.ALPN{},
+		&extensions.QUICTransportParameters{},
+		&extensions.EarlyData{},
+		&extensions.SCT{},
+		&extensions.SignatureAlgorithms{},
+		&extensions.SignatureAlgorithmsCert{},
+		&extensions.CertificateAuthorities{},
+		&extensions.SupportedVersions{},
+		&extensions.KeyShare{},
+		&extensions.PreSharedKey{},
+		&extensions.Cookie{},
+		&extensions.SupportedPoints{},
+		&extensions.EncryptedClientHello{},
+		&extensions.ServerNameIndication{},
 	}
 }
 

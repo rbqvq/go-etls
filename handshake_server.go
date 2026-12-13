@@ -47,7 +47,7 @@ func (c *Conn) serverHandshake(ctx context.Context) error {
 		return err
 	}
 
-	extensions := c.config.extensions()
+	extensions := c.config.extensions(roleServer)
 	c.initialExtensions(extensions, 0, 0)
 	if c.vers == VersionTLS13 {
 		hs := serverHandshakeStateTLS13{

@@ -2010,14 +2010,14 @@ func (c *Config) shuffleExtensions(m *clientHelloMsg) {
 	m.shuffleExtensions()
 }
 
-func (c *Config) extensions() []Extension {
+func (c *Config) extensions(isClient bool) []Extension {
 	switch {
 	case c.Extensions != nil:
 		return cloneExtensions(c.Extensions)
 	case c.Defaults.AllSupportedExtensions:
-		return fullExtensions()
+		return fullExtensions(isClient)
 	default:
-		return defaultExtensions()
+		return defaultExtensions(isClient)
 	}
 }
 

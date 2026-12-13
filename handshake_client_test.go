@@ -273,9 +273,6 @@ func (test *clientTest) loadData() (flows [][]byte, err error) {
 }
 
 func (test *clientTest) run(t *testing.T, write bool) {
-	t.Skip()
-	return
-
 	var clientConn net.Conn
 	var recordingConn *recordingConn
 	var childProcess *exec.Cmd
@@ -506,7 +503,7 @@ func runClientTestTLS13(t *testing.T, template *clientTest) {
 
 func TestHandshakeClientRSARC4(t *testing.T) {
 	config := testConfigClient.Clone()
-	config.CipherSuites = []uint16{TLS_RSA_WITH_RC4_128_SHA}
+	config.CipherSuites = []uint16{TLS_RSA_WITH_RC4_128_SHA, TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256}
 	test := &clientTest{
 		name:       "RSA-RC4",
 		args:       []string{"-cipher", "RC4-SHA"},
@@ -521,7 +518,7 @@ func TestHandshakeClientRSARC4(t *testing.T) {
 
 func TestHandshakeClientRSAAES128GCM(t *testing.T) {
 	config := testConfigClient.Clone()
-	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_128_GCM_SHA256}
+	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_128_GCM_SHA256, TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256}
 	test := &clientTest{
 		name:       "AES128-GCM-SHA256",
 		args:       []string{"-cipher", "AES128-GCM-SHA256"},
@@ -534,7 +531,7 @@ func TestHandshakeClientRSAAES128GCM(t *testing.T) {
 
 func TestHandshakeClientRSAAES256GCM(t *testing.T) {
 	config := testConfigClient.Clone()
-	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_256_GCM_SHA384}
+	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_256_GCM_SHA384, TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256}
 	test := &clientTest{
 		name:       "AES256-GCM-SHA384",
 		args:       []string{"-cipher", "AES256-GCM-SHA384"},
@@ -588,7 +585,7 @@ func TestHandshakeClientAES256GCMSHA384(t *testing.T) {
 
 func TestHandshakeClientAES128CBCSHA256(t *testing.T) {
 	config := testConfigClient.Clone()
-	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_128_CBC_SHA256}
+	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_128_CBC_SHA256, TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256}
 	test := &clientTest{
 		name:       "AES128-SHA256",
 		args:       []string{"-cipher", "AES128-SHA256"},
@@ -601,7 +598,7 @@ func TestHandshakeClientAES128CBCSHA256(t *testing.T) {
 
 func TestHandshakeClientECDHERSAAES128CBCSHA256(t *testing.T) {
 	config := testConfigClient.Clone()
-	config.CipherSuites = []uint16{TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256}
+	config.CipherSuites = []uint16{TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256, TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256}
 	test := &clientTest{
 		name:       "ECDHE-RSA-AES128-SHA256",
 		args:       []string{"-cipher", "ECDHE-RSA-AES128-SHA256"},
@@ -614,7 +611,7 @@ func TestHandshakeClientECDHERSAAES128CBCSHA256(t *testing.T) {
 
 func TestHandshakeClientECDHEECDSAAES128CBCSHA256(t *testing.T) {
 	config := testConfigClient.Clone()
-	config.CipherSuites = []uint16{TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256}
+	config.CipherSuites = []uint16{TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256, TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256}
 	test := &clientTest{
 		name:     "ECDHE-ECDSA-AES128-SHA256",
 		args:     []string{"-cipher", "ECDHE-ECDSA-AES128-SHA256"},
@@ -768,7 +765,7 @@ func TestHandshakeClientCertEd25519(t *testing.T) {
 	runClientTestTLS13(t, test)
 
 	config := testConfigClient.Clone()
-	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_128_CBC_SHA256}
+	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_128_CBC_SHA256, TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256}
 	test = &clientTest{
 		name:       "ClientCert-Ed25519-RSA",
 		args:       []string{"-Verify", "1", "-client_sigalgs", "ed25519", "-cipher", "AES128-SHA256"},
@@ -805,7 +802,7 @@ func TestHandshakeClientCertRSA(t *testing.T) {
 	runClientTestTLS12(t, test)
 	runClientTestTLS13(t, test)
 
-	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_128_CBC_SHA}
+	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_128_CBC_SHA, TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256}
 	test = &clientTest{
 		name:       "ClientCert-RSA-RSA",
 		args:       []string{"-cipher", "AES128", "-Verify", "1"},
@@ -843,7 +840,7 @@ func TestHandshakeClientCertECDSA(t *testing.T) {
 	runClientTestTLS12(t, test)
 	runClientTestTLS13(t, test)
 
-	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_128_CBC_SHA}
+	config.CipherSuites = []uint16{TLS_RSA_WITH_AES_128_CBC_SHA, TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256}
 	test = &clientTest{
 		name:       "ClientCert-ECDSA-RSA",
 		args:       []string{"-cipher", "AES128", "-Verify", "1"},
@@ -1355,7 +1352,7 @@ func TestServerSelectingUnconfiguredApplicationProtocol(t *testing.T) {
 		random:       make([]byte, 32),
 		cipherSuite:  TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
 		alpnProtocol: "how-about-this",
-		exts:         defaultExtensions(),
+		exts:         defaultServerExtensions(),
 	}
 	serverHelloBytes := mustMarshal(t, serverHello)
 
@@ -2980,7 +2977,7 @@ func TestECHRejectedAfterHRRAccepted(t *testing.T) {
 			ctx:         ctx,
 			clientHello: clientHello,
 			echContext:  ech,
-			extensions:  defaultExtensions(),
+			extensions:  defaultServerExtensions(),
 		}
 		if err := hs.processClientHello(); err != nil {
 			testFatal(t, err)

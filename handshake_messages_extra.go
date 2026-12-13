@@ -660,11 +660,11 @@ func (m *encryptedExtensionsMsg) normalize() {
 			msg.quicTransportParameters = m.quicTransportParameters
 		case *extensions.EarlyData:
 			msg.earlyData = m.earlyData
-		case *extensions.EncryptedClientHello:
-			msg.echRetryConfigs = m.echRetryConfigs
 		case *extensions.RecordSizeLimit:
 			msg.limitSupported = m.limitSupported
 			msg.recordSizeLimit = m.recordSizeLimit
+		case *extensions.EncryptedClientHello:
+			msg.echRetryConfigs = m.echRetryConfigs
 		case *extensions.ServerNameIndication:
 			msg.serverNameAck = m.serverNameAck
 		}

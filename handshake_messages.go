@@ -1406,14 +1406,6 @@ func (m *encryptedExtensionsMsg) marshal() ([]byte, error) {
 					// RFC 8446, Section 4.2.10
 					b.AddUint16(extensionEarlyData)
 					b.AddUint16(0) // empty extension_data
-				case *extensions.EncryptedClientHello:
-					if len(m.echRetryConfigs) == 0 {
-						continue
-					}
-					b.AddUint16(extensionEncryptedClientHello)
-					b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
-						b.AddBytes(m.echRetryConfigs)
-					})
 				case *extensions.RecordSizeLimit:
 					if !m.limitSupported {
 						continue
@@ -1422,6 +1414,14 @@ func (m *encryptedExtensionsMsg) marshal() ([]byte, error) {
 					b.AddUint16(extensionRecordSizeLimit)
 					b.AddUint16LengthPrefixed(func(exts *cryptobyte.Builder) {
 						exts.AddUint16(m.recordSizeLimit)
+					})
+				case *extensions.EncryptedClientHello:
+					if len(m.echRetryConfigs) == 0 {
+						continue
+					}
+					b.AddUint16(extensionEncryptedClientHello)
+					b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
+						b.AddBytes(m.echRetryConfigs)
 					})
 				case *extensions.ServerNameIndication:
 					if !m.serverNameAck {
@@ -1502,12 +1502,6 @@ func (m *encryptedExtensionsMsg) unmarshal(data []byte) bool {
 		case extensionEarlyData:
 			m.earlyData = true
 			m.exts = append(m.exts, &extensions.EarlyData{})
-		case extensionEncryptedClientHello:
-			m.echRetryConfigs = make([]byte, len(extData))
-			if !extData.CopyBytes(m.echRetryConfigs) {
-				return false
-			}
-			m.exts = append(m.exts, &extensions.EncryptedClientHello{})
 		case extensionRecordSizeLimit:
 			// RFC 8449, Section 4
 			m.limitSupported = true
@@ -1515,6 +1509,12 @@ func (m *encryptedExtensionsMsg) unmarshal(data []byte) bool {
 				return false
 			}
 			m.exts = append(m.exts, &extensions.RecordSizeLimit{})
+		case extensionEncryptedClientHello:
+			m.echRetryConfigs = make([]byte, len(extData))
+			if !extData.CopyBytes(m.echRetryConfigs) {
+				return false
+			}
+			m.exts = append(m.exts, &extensions.EncryptedClientHello{})
 		case extensionServerName:
 			if len(extData) != 0 {
 				return false

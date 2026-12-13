@@ -234,6 +234,9 @@ var (
 
 func init() {
 	dcTestConfig = &Config{
+		Defaults: Defaults{
+			AllSupportedExtensions: true,
+		},
 		Time: func() time.Time {
 			return dcNow
 		},
@@ -241,7 +244,6 @@ func init() {
 		Certificates: nil,
 		MinVersion:   VersionTLS10,
 		MaxVersion:   VersionTLS13,
-		Extensions:   fullExtensions(),
 	}
 }
 

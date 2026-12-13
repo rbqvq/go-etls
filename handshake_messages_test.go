@@ -630,7 +630,7 @@ func TestRejectEmptySCTList(t *testing.T) {
 		vers:   VersionTLS12,
 		random: random[:],
 		scts:   [][]byte{sct},
-		exts:   defaultExtensions(),
+		exts:   defaultServerExtensions(),
 	}
 	serverHelloBytes := mustMarshal(t, serverHello)
 
@@ -674,7 +674,7 @@ func TestRejectEmptySCT(t *testing.T) {
 		vers:   VersionTLS12,
 		random: random[:],
 		scts:   [][]byte{nil},
-		exts:   defaultExtensions(),
+		exts:   defaultServerExtensions(),
 	}
 	serverHelloBytes := mustMarshal(t, serverHello)
 
