@@ -1992,7 +1992,7 @@ func (c *Config) updateClientHelloPadding(m *clientHelloMsg, helloRetryRequest b
 }
 
 func (config *Config) setupClientHello(outer, inner *clientHelloMsg, helloRetryRequest bool) error {
-	if err := config.setupInnerClientHelloCompress(outer, inner); err != nil {
+	if err := config.setupInnerClientHello(outer, inner); err != nil {
 		return err
 	}
 

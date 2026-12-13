@@ -5,6 +5,7 @@
 package tls
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"reflect"
@@ -119,7 +120,33 @@ func generateOuterPSK(rand io.Reader, outer, inner *clientHelloMsg) error {
 	return nil
 }
 
-func (c *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg) error {
+func (c *Config) alignClientHelloExtensions(inner, outer *clientHelloMsg) {
+	if !c.ShuffleExtensions {
+		return
+	}
+
+	// Ensure that extensions present in both ClientHellos keep the same
+	// relative ordering as in the outer ClientHello. Extensions that only
+	// exist in the inner ClientHello retain their original relative order.
+	order := make(map[uint16]int, len(outer.exts))
+	for j := range outer.exts {
+		id := outer.exts[j].ID()
+		order[id] = j
+	}
+	slices.SortStableFunc(inner.exts, func(a, b Extension) int {
+		x, ok := order[a.ID()]
+		if !ok {
+			return 0
+		}
+		y, ok := order[b.ID()]
+		if !ok {
+			return 0
+		}
+		return cmp.Compare(x, y)
+	})
+}
+
+func (c *Config) setupInnerClientHello(outer, inner *clientHelloMsg) error {
 	if !inner.isInnerHello() {
 		return nil
 	}
@@ -127,18 +154,22 @@ func (c *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg) err
 	// Any extensions which have changed in hello, but are mirrored in the
 	// outer hello and compressed, need to be copied to the outer hello, so
 	// they can be properly decompressed by the server
-	outer.cookie = inner.cookie       // HRR
-	outer.keyShares = inner.keyShares // HRR
+	outer.cookie = inner.cookie       // HelloRetryRequest
+	outer.keyShares = inner.keyShares // HelloRetryRequest
 	outer.pskModes = inner.pskModes
 	outer.earlyData = inner.earlyData
 	if err := generateOuterPSK(c.rand(), outer, inner); err != nil {
 		return err
 	}
 
+	// If we already setup, update the ECHOuterExtension only.
 	if inner.echCompressedExts != nil {
 		inner.echOuterExts = outer.echOuterExtensions(inner.echCompressedExts)
 		return nil
 	}
+
+	// Align the extensions in the inner ClientHello with the outer ClientHello if needed.
+	c.alignClientHelloExtensions(inner, outer)
 
 	compressed := c.echCompressedExtensions()
 	exts := make([]Extension, 0, len(inner.exts)+len(compressed))
@@ -161,6 +192,8 @@ func (c *Config) setupInnerClientHelloCompress(outer, inner *clientHelloMsg) err
 					return fmt.Errorf("tls: invalid compressed extension %T", compressed[i])
 				}
 
+				// We fill GREASE extension ID in Outer ClientHello. So we must use reflect.TypeOf to
+				// compare the types of the extensions instead of comparing their IDs.
 				if reflect.TypeOf(outer.exts[j]) != reflect.TypeOf(compressed[i]) {
 					continue
 				}
