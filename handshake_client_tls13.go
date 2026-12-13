@@ -716,13 +716,18 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 
 	if encryptedExtensions.alpnSettingPresent {
 		if hs.earlyData {
-			c.sendAlert(alertUnsupportedExtension)
+			c.sendAlert(alertIllegalParameter)
 			return errors.New("tls: server sent application settings in early handshake")
 		}
 
 		if encryptedExtensions.alpnProtocol == "" {
-			c.sendAlert(alertUnsupportedExtension)
+			c.sendAlert(alertIllegalParameter)
 			return errors.New("tls: server sent application settings without ALPN")
+		}
+
+		if !slices.Contains(hs.hello.alpsProtocols, encryptedExtensions.alpnProtocol) {
+			c.sendAlert(alertIllegalParameter)
+			return errors.New("tls: server sent application settings for unsupported ALPN")
 		}
 
 		hs.alpsReq = true
@@ -1021,13 +1026,13 @@ func (hs *clientHandshakeStateTLS13) sendClientParameters() error {
 	} else {
 		clientProtocolSetting, ok = c.config.NextProtoSettings[c.clientProtocol]
 	}
-
 	if !ok {
 		c.sendAlert(alertIllegalParameter)
 		return errors.New("tls: server selected ALPN doesn't match a client ALPS")
 	}
 
 	encryptedExtensions := new(encryptedExtensionsMsg)
+	encryptedExtensions.alpnSettingPresent = true
 	encryptedExtensions.alpnSetting = clientProtocolSetting
 	encryptedExtensions.exts = hs.extensions
 
