@@ -645,7 +645,7 @@ func (c *Conn) loadSession(outer *clientHelloMsg, ech *echClientContext) (
 			c.quicResumeSession(session)
 		}
 
-		if c.allowEarlyData() && session.maxEarlyData > 0 {
+		if c.allowEarlyData() && session.EarlyData && session.maxEarlyData > 0 {
 			// For 0-RTT, the cipher suite has to match exactly, and we need to be
 			// offering the same ALPN.
 			if mutualCipherSuiteTLS13(hello.cipherSuites, session.cipherSuite) != nil {
