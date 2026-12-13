@@ -653,7 +653,10 @@ func (m *encryptedExtensionsMsg) normalize() {
 		switch m.exts[i].(type) {
 		case *extensions.ALPN:
 			msg.alpnProtocol = m.alpnProtocol
-		case *extensions.LegacyALPS, *extensions.ALPS:
+		case *extensions.LegacyALPS:
+			msg.alpnSettingLegacy = m.alpnSettingLegacy
+			msg.alpnSetting = m.alpnSetting
+		case *extensions.ALPS:
 			msg.alpnSettingPresent = m.alpnSettingPresent
 			msg.alpnSetting = m.alpnSetting
 		case *extensions.QUICTransportParameters:

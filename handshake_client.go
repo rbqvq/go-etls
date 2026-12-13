@@ -219,6 +219,7 @@ cipherSuiteLoop:
 			hello.supportedSignatureAlgorithmsDC = config.delegatedCredentialPreferences()
 			hello.supportedCompressionAlgorithmsCert = config.certificateCompressionPreferences()
 
+			hello.alpsProtocols = make([]string, 0, len(config.NextProtoSettings))
 			for alpn := range config.NextProtoSettings {
 				hello.alpsProtocols = append(hello.alpsProtocols, alpn)
 			}

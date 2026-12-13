@@ -104,8 +104,10 @@ type clientHelloMsg struct {
 	pskBinders                         [][]byte
 	quicTransportParameters            []byte
 	encryptedClientHello               []byte
-	// extensions are only populated on the server-side of a handshake
-	extensions []uint16
+
+	// server-side only fields
+	usingLegacyALPS bool
+	extensions      []uint16
 
 	clientHelloMsgExtra
 }
@@ -754,6 +756,12 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 			if !extData.ReadUint16LengthPrefixed(&protoList) || protoList.Empty() {
 				return false
 			}
+			if len(m.alpsProtocols) != 0 {
+				// If the client sends both ALPS and Legacy ALPS, the server prefers
+				// ALPS and ignores Legacy ALPS.
+				m.exts = append(m.exts, &extensions.LegacyALPS{})
+				break
+			}
 			for !protoList.Empty() {
 				var proto cryptobyte.String
 				if !protoList.ReadUint8LengthPrefixed(&proto) || proto.Empty() {
@@ -761,12 +769,18 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				}
 				m.alpsProtocols = append(m.alpsProtocols, string(proto))
 			}
+			m.usingLegacyALPS = true
 			m.exts = append(m.exts, &extensions.LegacyALPS{})
 		case extensionALPS:
 			var protoList cryptobyte.String
 			if !extData.ReadUint16LengthPrefixed(&protoList) || protoList.Empty() {
 				return false
 			}
+			if len(m.alpsProtocols) != 0 {
+				// If the client sends both ALPS and Legacy ALPS, the server prefers
+				// ALPS and ignores Legacy ALPS.
+				m.alpsProtocols = m.alpsProtocols[:0]
+			}
 			for !protoList.Empty() {
 				var proto cryptobyte.String
 				if !protoList.ReadUint8LengthPrefixed(&proto) || proto.Empty() {
@@ -774,6 +788,7 @@ func (m *clientHelloMsg) unmarshal(data []byte) bool {
 				}
 				m.alpsProtocols = append(m.alpsProtocols, string(proto))
 			}
+			m.usingLegacyALPS = false
 			m.exts = append(m.exts, &extensions.ALPS{})
 		case extensionSCT:
 			// RFC 6962, Section 3.3.1
@@ -1337,6 +1352,7 @@ func (m *serverHelloMsg) originalBytes() []byte {
 
 type encryptedExtensionsMsg struct {
 	alpnProtocol            string
+	alpnSettingLegacy       bool
 	alpnSettingPresent      bool
 	alpnSetting             []byte
 	quicTransportParameters []byte
@@ -1372,7 +1388,7 @@ func (m *encryptedExtensionsMsg) marshal() ([]byte, error) {
 						})
 					})
 				case *extensions.LegacyALPS:
-					if !m.alpnSettingPresent {
+					if !m.alpnSettingLegacy {
 						continue
 					}
 
@@ -1384,6 +1400,7 @@ func (m *encryptedExtensionsMsg) marshal() ([]byte, error) {
 					if !m.alpnSettingPresent {
 						continue
 					}
+
 					b.AddUint16(extensionALPS)
 					b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
 						b.AddBytes([]byte(m.alpnSetting))
@@ -1484,7 +1501,7 @@ func (m *encryptedExtensionsMsg) unmarshal(data []byte) bool {
 			m.alpnProtocol = string(proto)
 			m.exts = append(m.exts, &extensions.ALPN{})
 		case extensionLegacyALPS:
-			m.alpnSettingPresent = true
+			m.alpnSettingLegacy = true
 			m.alpnSetting = extData
 			m.exts = append(m.exts, &extensions.LegacyALPS{})
 			continue

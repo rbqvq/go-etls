@@ -121,6 +121,22 @@ func (hs *serverHandshakeStateTLS13) handshake() error {
 	return nil
 }
 
+// negotiateALPS picks a shared ALPS protocol that both sides support in server
+// preference order. If ALPS is not configured or the peer doesn't support it,
+// it returns nil and false.
+func (config *Config) negotiateALPS(selectedProto string, clientProtos []string) ([]byte, bool) {
+	if selectedProto == "" || len(clientProtos) == 0 || len(config.NextProtoSettings) == 0 {
+		return nil, false
+	}
+
+	if !slices.Contains(clientProtos, selectedProto) {
+		return nil, false
+	}
+
+	protoSetting, ok := config.NextProtoSettings[selectedProto]
+	return protoSetting, ok
+}
+
 func (hs *serverHandshakeStateTLS13) processClientHello() error {
 	c := hs.c
 
@@ -929,7 +945,8 @@ func (hs *serverHandshakeStateTLS13) sendServerParameters() error {
 	encryptedExtensions.exts = hs.extensions
 	encryptedExtensions.alpnProtocol = c.clientProtocol
 	if hs.usingALPS {
-		encryptedExtensions.alpnSettingPresent = true
+		encryptedExtensions.alpnSettingLegacy = hs.clientHello.usingLegacyALPS
+		encryptedExtensions.alpnSettingPresent = !hs.clientHello.usingLegacyALPS
 		encryptedExtensions.alpnSetting = c.serverProtocolSetting
 	}
 	encryptedExtensions.earlyData = hs.earlyData
@@ -973,22 +990,6 @@ func (hs *serverHandshakeStateTLS13) sendServerParameters() error {
 	}
 
 	return nil
-}
-
-// negotiateALPS picks a shared ALPS protocol that both sides support in server
-// preference order. If ALPS is not configured or the peer doesn't support it,
-// it returns nil and false.
-func (config *Config) negotiateALPS(selectedProto string, clientProtos []string) ([]byte, bool) {
-	if selectedProto == "" || len(clientProtos) == 0 || len(config.NextProtoSettings) == 0 {
-		return nil, false
-	}
-
-	if !slices.Contains(clientProtos, selectedProto) {
-		return nil, false
-	}
-
-	protoSetting, ok := config.NextProtoSettings[selectedProto]
-	return protoSetting, ok
 }
 
 func (hs *serverHandshakeStateTLS13) sendServerCertificate() error {
@@ -1294,8 +1295,30 @@ func (hs *serverHandshakeStateTLS13) readClientParameters() error {
 	}
 
 	if hs.usingALPS {
-		if !encryptedExtensions.alpnSettingPresent {
-			return c.sendAlert(alertMissingExtension)
+		switch {
+		case encryptedExtensions.alpnSettingLegacy:
+			if !hs.clientHello.usingLegacyALPS {
+				c.sendAlert(alertUnsupportedExtension)
+				return errors.New("tls: client sent an unexpected Legacy ALPS extension")
+			}
+
+			if encryptedExtensions.alpnSettingPresent {
+				c.sendAlert(alertUnsupportedExtension)
+				return errors.New("tls: client sent multiple application settings")
+			}
+		case encryptedExtensions.alpnSettingPresent:
+			if hs.clientHello.usingLegacyALPS {
+				c.sendAlert(alertUnsupportedExtension)
+				return errors.New("tls: client sent an unexpected ALPS extension")
+			}
+
+			if encryptedExtensions.alpnSettingLegacy {
+				c.sendAlert(alertUnsupportedExtension)
+				return errors.New("tls: client sent multiple application settings")
+			}
+		default:
+			c.sendAlert(alertMissingExtension)
+			return errors.New("tls: client did not send ALPS extension")
 		}
 
 		c.clientProtocolSetting = encryptedExtensions.alpnSetting

@@ -33,8 +33,9 @@ type clientHandshakeStateTLS13 struct {
 	earlySecret *tls13.EarlySecret
 	binderKey   []byte
 
-	alpsReq         bool
+	parameters      *encryptedExtensionsMsg
 	certReq         *certificateRequestMsgTLS13
+	usingALPS       bool
 	usingPSK        bool
 	earlyData       bool
 	sentDummyCCS    bool
@@ -714,7 +715,33 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 		hs.earlyData = true
 	}
 
-	if encryptedExtensions.alpnSettingPresent {
+	switch {
+	case encryptedExtensions.alpnSettingLegacy:
+		if !hasExtension[*extensions.LegacyALPS](hs.hello.exts) {
+			c.sendAlert(alertUnsupportedExtension)
+			return errors.New("tls: server sent application settings but client did not offer it")
+		}
+
+		if encryptedExtensions.alpnSettingPresent {
+			c.sendAlert(alertIllegalParameter)
+			return errors.New("tls: server sent multiple application settings")
+		}
+
+		hs.usingALPS = true
+	case encryptedExtensions.alpnSettingPresent:
+		if !hasExtension[*extensions.ALPS](hs.hello.exts) {
+			c.sendAlert(alertUnsupportedExtension)
+			return errors.New("tls: server sent application settings but client did not offer it")
+		}
+
+		if encryptedExtensions.alpnSettingLegacy {
+			c.sendAlert(alertIllegalParameter)
+			return errors.New("tls: server sent multiple application settings")
+		}
+
+		hs.usingALPS = true
+	}
+	if hs.usingALPS {
 		if hs.earlyData {
 			c.sendAlert(alertIllegalParameter)
 			return errors.New("tls: server sent application settings in early handshake")
@@ -730,7 +757,6 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 			return errors.New("tls: server sent application settings for unsupported ALPN")
 		}
 
-		hs.alpsReq = true
 		c.serverProtocolSetting = encryptedExtensions.alpnSetting
 	}
 	if hs.echContext != nil {
@@ -747,6 +773,7 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 		return err
 	}
 
+	hs.parameters = encryptedExtensions
 	return nil
 }
 
@@ -1008,7 +1035,7 @@ func (hs *clientHandshakeStateTLS13) readServerFinished() error {
 func (hs *clientHandshakeStateTLS13) sendClientParameters() error {
 	c := hs.c
 
-	if !hs.alpsReq {
+	if !hs.usingALPS {
 		return nil
 	}
 
@@ -1032,7 +1059,8 @@ func (hs *clientHandshakeStateTLS13) sendClientParameters() error {
 	}
 
 	encryptedExtensions := new(encryptedExtensionsMsg)
-	encryptedExtensions.alpnSettingPresent = true
+	encryptedExtensions.alpnSettingLegacy = hs.parameters.alpnSettingLegacy
+	encryptedExtensions.alpnSettingPresent = hs.parameters.alpnSettingPresent
 	encryptedExtensions.alpnSetting = clientProtocolSetting
 	encryptedExtensions.exts = hs.extensions
 
