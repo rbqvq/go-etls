@@ -1245,6 +1245,7 @@ func (c *Conn) sendSessionTicket(hs *serverHandshakeStateTLS13, maxEarlyData uin
 	// zero because we only ever send one ticket per connection.
 	m.nonce = nil
 
+	m.earlyData = state.EarlyData
 	m.maxEarlyData = state.maxEarlyData
 
 	if _, err := c.writeHandshakeRecord(m, nil); err != nil {

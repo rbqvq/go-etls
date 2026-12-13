@@ -746,6 +746,7 @@ func (m *newSessionTicketMsgTLS13) normalize() {
 	for i := range m.exts {
 		switch m.exts[i].(type) {
 		case *extensions.EarlyData:
+			msg.earlyData = m.earlyData
 			msg.maxEarlyData = m.maxEarlyData
 		}
 	}

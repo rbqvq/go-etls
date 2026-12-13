@@ -1619,6 +1619,7 @@ type newSessionTicketMsgTLS13 struct {
 	ageAdd       uint32
 	nonce        []byte
 	label        []byte
+	earlyData    bool
 	maxEarlyData uint32
 
 	newSessionTicketMsgTLS13Extra
@@ -1643,7 +1644,7 @@ func (m *newSessionTicketMsgTLS13) marshal() ([]byte, error) {
 			for i := range m.exts {
 				switch m.exts[i].(type) {
 				case *extensions.EarlyData:
-					if m.maxEarlyData == 0 {
+					if !m.earlyData {
 						continue
 					}
 					b.AddUint16(extensionEarlyData)
@@ -1691,6 +1692,7 @@ func (m *newSessionTicketMsgTLS13) unmarshal(data []byte) bool {
 
 		switch extension {
 		case extensionEarlyData:
+			m.earlyData = true
 			if !extData.ReadUint32(&m.maxEarlyData) {
 				return false
 			}
