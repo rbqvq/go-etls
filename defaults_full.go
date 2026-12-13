@@ -137,6 +137,7 @@ func fullServerExtensions() []Extension {
 		&extensions.EncryptThenMAC{},
 		&extensions.ExtendedMasterSecret{},
 		&extensions.ALPN{},
+		&extensions.LegacyALPS{},
 		&extensions.ALPS{},
 		&extensions.QUICTransportParameters{},
 		&extensions.EarlyData{},
