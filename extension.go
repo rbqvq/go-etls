@@ -7,6 +7,7 @@ package tls
 import (
 	"slices"
 
+	"gitlab.com/go-extension/rand"
 	"gitlab.com/go-extension/tls/extensions"
 )
 
@@ -69,6 +70,12 @@ func isExtension[T Extension](extension Extension) bool {
 
 func hasExtension[T Extension](extensions []Extension) bool {
 	return slices.ContainsFunc(extensions, isExtension[T])
+}
+
+func shuffleExtensions(exts []Extension) {
+	rand.Crypto.Shuffle(len(exts), func(i, j int) {
+		exts[i], exts[j] = exts[j], exts[i]
+	})
 }
 
 func (c *Conn) initialExtensions(exts []Extension, minVersion, maxVersion uint16) {

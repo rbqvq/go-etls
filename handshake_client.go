@@ -69,7 +69,7 @@ func (c *Conn) makeClientHelloExtensions(hello *clientHelloMsg, exts []Extension
 		}
 	}
 
-	config.shuffleExtensions(hello)
+	config.shuffleClientExtensions(hello)
 
 	maxVersion := hello.supportedVersions[0]
 	minVersion := hello.supportedVersions[len(hello.supportedVersions)-1]

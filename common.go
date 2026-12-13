@@ -1059,10 +1059,8 @@ type Config struct {
 	// It only works on the client.
 	ClientHelloPadding func(pq PaddingRequest) (paddingLength uint16, ok bool)
 
-	// If ShuffleExtensions is true, whe client will shuffle
-	// extensions to avoid fingerprinting.
-	//
-	// It only works on the client.
+	// If ShuffleExtensions is true, the extensions will be shuffled to avoid
+	// fingerprinting.
 	ShuffleExtensions bool
 
 	// Extensions contains the tls extensions.
@@ -2002,12 +2000,20 @@ func (config *Config) setupClientHello(outer, inner *clientHelloMsg, helloRetryR
 	return nil
 }
 
-func (c *Config) shuffleExtensions(m *clientHelloMsg) {
+func (c *Config) shuffleClientExtensions(m *clientHelloMsg) {
 	if c == nil || !c.ShuffleExtensions {
 		return
 	}
 
 	m.shuffleExtensions()
+}
+
+func (c *Config) shuffleServerExtensions(exts []Extension) {
+	if c == nil || !c.ShuffleExtensions {
+		return
+	}
+
+	shuffleExtensions(exts)
 }
 
 func (c *Config) extensions(isClient bool) []Extension {
