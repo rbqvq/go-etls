@@ -964,12 +964,6 @@ type Config struct {
 	// For server: The order of the list is ignored, and key exchange mechanisms
 	// are chosen from this list using an internal preference order.
 	// If empty, the default will be used.
-	//
-	// From Go 1.24, the default includes the [X25519MLKEM768] hybrid
-	// post-quantum key exchange.
-	//
-	// From Go 1.26, the default includes the [SecP256r1MLKEM768] and
-	// [SecP384r1MLKEM1024] hybrid post-quantum key exchanges, too.
 	CurvePreferences []CurveID
 
 	// IndependentlyHybridKeyShare controls whether new public keys should be
@@ -1521,7 +1515,7 @@ const roleServer = false
 func (c *Config) supportedVersions(isClient bool, isQUIC bool, isOuterVersion bool) []uint16 {
 	if c != nil && c.SupportedVersions != nil {
 		versions := slices.Clone(c.SupportedVersions)
-		c.setGREASE(versions)
+		c.setupGREASE(versions)
 		return versions
 	}
 
@@ -1580,14 +1574,9 @@ func (c *Config) curvePreferences(version uint16) []CurveID {
 	default:
 		curvePreferences = defaultCurvePreferences()
 	}
-	if version < VersionTLS13 {
-		curvePreferences = slices.DeleteFunc(curvePreferences, isTLS13OnlyKeyExchange)
-	}
-	return curvePreferences
-}
-
-func (c *Config) supportsCurve(version uint16, curve CurveID) bool {
-	return slices.Contains(c.curvePreferences(version), curve)
+	return slices.DeleteFunc(curvePreferences, func(x CurveID) bool {
+		return !c.supportsCurve(version, x)
+	})
 }
 
 func (c *Config) keySharePreferences(version uint16) []CurveID {
@@ -1630,6 +1619,17 @@ func (c *Config) keySharePreferences(version uint16) []CurveID {
 	})
 }
 
+func (c *Config) supportsCurve(version uint16, x CurveID) bool {
+	return c.curveEnabled(version, x)
+}
+
+func (c *Config) curveEnabled(version uint16, x CurveID) bool {
+	if version < VersionTLS13 && isTLS13OnlyKeyExchange(x) {
+		return false
+	}
+	return true
+}
+
 func (c *Config) certificateCompressionPreferences() []CertificateCompressionAlgorithm {
 	if c.CertificateCompressionDisabled {
 		return nil
@@ -1637,7 +1637,7 @@ func (c *Config) certificateCompressionPreferences() []CertificateCompressionAlg
 
 	if len(c.CertificateCompressionPreferences) > 0 {
 		algs := slices.Clone(c.CertificateCompressionPreferences)
-		c.setGREASE(algs)
+		c.setupGREASE(algs)
 		return algs
 	}
 
@@ -1647,7 +1647,7 @@ func (c *Config) certificateCompressionPreferences() []CertificateCompressionAlg
 func (c *Config) signatureAlgorithmsPreferences(minVers, maxVers uint16) []SignatureScheme {
 	if len(c.SignatureAlgorithmsPreferences) > 0 {
 		sigAlgs := slices.Clone(c.SignatureAlgorithmsPreferences)
-		c.setGREASE(sigAlgs)
+		c.setupGREASE(sigAlgs)
 		return sigAlgs
 	}
 
@@ -1657,7 +1657,7 @@ func (c *Config) signatureAlgorithmsPreferences(minVers, maxVers uint16) []Signa
 func (c *Config) signatureAlgorithmsCertPreferences(minVers, maxVers uint16) []SignatureScheme {
 	if len(c.SignatureAlgorithmsPreferences) > 0 {
 		sigAlgs := slices.Clone(c.SignatureAlgorithmsPreferences)
-		c.setGREASE(sigAlgs)
+		c.setupGREASE(sigAlgs)
 		return sigAlgs
 	}
 
@@ -1671,7 +1671,7 @@ func (c *Config) delegatedCredentialPreferences() []SignatureScheme {
 
 	if len(c.DelegatedCredentialPreferences) > 0 {
 		sigAlgs := slices.Clone(c.DelegatedCredentialPreferences)
-		c.setGREASE(sigAlgs)
+		c.setupGREASE(sigAlgs)
 		return sigAlgs
 	}
 
@@ -1856,7 +1856,7 @@ func (chi *ClientHelloInfo) SupportsCertificate(c *Certificate) error {
 			}
 			var curveOk bool
 			for _, c := range chi.SupportedCurves {
-				if c == curve && config.supportsCurve(vers, c) {
+				if c == curve && config.curveEnabled(vers, c) {
 					curveOk = true
 					break
 				}

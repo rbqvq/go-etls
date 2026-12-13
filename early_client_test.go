@@ -5,7 +5,6 @@
 package tls
 
 import (
-	"crypto/tls"
 	"net"
 	"net/http"
 	"net/url"
@@ -27,8 +26,8 @@ func TestEarlyClient(t *testing.T) {
 	}
 
 	config := &Config{
-		MinVersion:         tls.VersionTLS13,
-		MaxVersion:         tls.VersionTLS13,
+		MinVersion:         VersionTLS13,
+		MaxVersion:         VersionTLS13,
 		ServerName:         "www.google.com",
 		NextProtos:         []string{"http/1.1"},
 		AllowEarlyData:     true,

@@ -65,9 +65,11 @@ func (hs *clientHandshakeStateTLS13) handshake() error {
 	}
 
 	// Consistency check on the presence of a keyShare and its parameters.
-	if len(hs.keyShareKeys) < 1 ||
-		slices.ContainsFunc(hs.keyShareKeys, func(keyShareKeys *keySharePrivateKeys) bool { return keyShareKeys == nil }) ||
-		len(hs.hello.keyShares) == 0 {
+	if len(hs.keyShareKeys) == 0 ||
+		len(hs.keyShareKeys) != len(hs.hello.keyShares) ||
+		slices.ContainsFunc(hs.keyShareKeys, func(keyShareKeys *keySharePrivateKeys) bool {
+			return keyShareKeys == nil
+		}) {
 		return c.sendAlert(alertInternalError)
 	}
 
@@ -364,12 +366,12 @@ func (hs *clientHandshakeStateTLS13) processHelloRetryRequest() error {
 			c.sendAlert(alertInternalError)
 			return errors.New("tls: CurvePreferences includes unsupported curve")
 		}
-		keyShareKey, ks, err := ke.keyShare(c.config.rand())
+		priv, ks, err := ke.keyShare(c.config.rand())
 		if err != nil {
 			c.sendAlert(alertInternalError)
 			return err
 		}
-		hs.keyShareKeys = []*keySharePrivateKeys{keyShareKey}
+		hs.keyShareKeys = []*keySharePrivateKeys{priv}
 		hello.keyShares = []keyShare{ks}
 	}
 
@@ -579,17 +581,18 @@ func (hs *clientHandshakeStateTLS13) processServerHello() error {
 func (hs *clientHandshakeStateTLS13) establishHandshakeKeys() error {
 	c := hs.c
 
-	ke, err := keyExchangeForCurveID(hs.serverHello.serverShare.group)
+	serverShare := hs.serverHello.serverShare
+	ke, err := keyExchangeForCurveID(serverShare.group)
 	if err != nil {
 		c.sendAlert(alertInternalError)
 		return err
 	}
-	sharedKey, err := ke.clientSharedSecret(hs.keyShareKeys[0], hs.serverHello.serverShare.data)
+	sharedKey, err := ke.clientSharedSecret(hs.keyShareKeys[0], serverShare.data)
 	if err != nil {
 		c.sendAlert(alertIllegalParameter)
 		return errors.New("tls: invalid server key share")
 	}
-	c.curveID = hs.serverHello.serverShare.group
+	c.curveID = serverShare.group
 
 	earlySecret := hs.earlySecret
 	if !hs.usingPSK {
