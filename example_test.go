@@ -5,13 +5,16 @@
 package tls_test
 
 import (
-	"crypto/tls"
+	"context"
 	"crypto/x509"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"time"
+
+	"gitlab.com/go-extension/tls"
 )
 
 func ExampleDial() {
@@ -77,11 +80,27 @@ func ExampleConfig_keyLogWriter() {
 	// w, err := os.OpenFile("tls-secrets.txt", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
 	w := os.Stdout
 
+	tlsConfig := &tls.Config{
+		RootCAs:      pool,
+		KeyLogWriter: w,
+	}
 	client := &http.Client{
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				KeyLogWriter: w,
-				RootCAs:      pool,
+			DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				serverName, _, err := net.SplitHostPort(addr)
+				if err != nil {
+					return nil, err
+				}
+
+				var dialer net.Dialer
+				conn, err := dialer.DialContext(ctx, network, addr)
+				if err != nil {
+					return nil, err
+				}
+
+				tlsConfig := tlsConfig.Clone()
+				tlsConfig.ServerName = serverName
+				return tls.Client(conn, tlsConfig).Compatible(), nil
 			},
 		},
 	}
@@ -159,13 +178,18 @@ EKTcWGekdmdDPsHloRNtsiCa697B2O9IFA==
 	if err != nil {
 		log.Fatal(err)
 	}
-	cfg := &tls.Config{Certificates: []tls.Certificate{cert}}
+	cfg := &tls.Config{
+		Certificates: []tls.Certificate{cert},
+	}
 	srv := &http.Server{
-		TLSConfig:    cfg,
 		ReadTimeout:  time.Minute,
 		WriteTimeout: time.Minute,
 	}
-	log.Fatal(srv.ListenAndServeTLS("", ""))
+	l, err := tls.ListenCompatible("tcp", "443", cfg)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Fatal(srv.Serve(l))
 }
 
 func ExampleConfig_verifyConnection() {
