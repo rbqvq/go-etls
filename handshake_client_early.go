@@ -31,6 +31,9 @@ func (c *Conn) clientEarlyHandshake(ctx context.Context) (err error) {
 
 	c.vers = 0
 	c.out.version = 0
+	c.clientProtocol = ""
+	c.serverProtocolSetting = nil
+	c.clientProtocolSetting = nil
 	c.earlyHandshakeState.clientState = nil
 	if len(cachedData) <= baseCachedData {
 		cachedData = nil

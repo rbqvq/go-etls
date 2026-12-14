@@ -79,8 +79,8 @@ func EarlyClient(config *Config) (*Conn, error) {
 		echContext:   ech,
 	})
 	c.clientProtocol = session.alpnProtocol
-	c.clientProtocolSetting = session.alpnClientSetting
 	c.serverProtocolSetting = session.alpnServerSetting
+	c.clientProtocolSetting = session.alpnClientSetting
 	return c, nil
 }
 
