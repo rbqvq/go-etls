@@ -156,11 +156,11 @@ type ecdheKeyAgreement struct {
 }
 
 func (ka *ecdheKeyAgreement) generateServerKeyExchange(config *Config, cert *Certificate, clientHello *clientHelloMsg, hello *serverHelloMsg) (*serverKeyExchangeMsg, error) {
-	for _, c := range clientHello.supportedCurves {
+	for _, c := range config.curvePreferences(ka.version) {
 		if !isECDHEKeyExchange(c) {
 			continue
 		}
-		if config.supportsCurve(ka.version, c) {
+		if slices.Contains(clientHello.supportedCurves, c) {
 			ka.curveID = c
 			break
 		}
