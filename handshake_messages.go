@@ -2210,14 +2210,14 @@ func (m *compressedCertificateMsg) unmarshal(data []byte) bool {
 }
 
 type serverKeyExchangeMsg struct {
-	key []byte
+	body cryptobyte.String
 }
 
 func (m *serverKeyExchangeMsg) marshal() ([]byte, error) {
 	var b cryptobyte.Builder
 	b.AddUint8(typeServerKeyExchange)
 	b.AddUint24LengthPrefixed(func(b *cryptobyte.Builder) {
-		b.AddBytes(m.key)
+		b.AddBytes(m.body)
 	})
 
 	return b.Bytes()
@@ -2230,7 +2230,7 @@ func (m *serverKeyExchangeMsg) unmarshal(data []byte) bool {
 	if !s.Skip(1) { // message type
 		return false
 	}
-	return readUint24LengthPrefixed(&s, &m.key) && s.Empty()
+	return s.ReadUint24LengthPrefixed(&m.body) && s.Empty()
 }
 
 type certificateStatusMsg struct {
@@ -2283,14 +2283,14 @@ func (m *serverHelloDoneMsg) unmarshal(data []byte) bool {
 }
 
 type clientKeyExchangeMsg struct {
-	ciphertext []byte
+	body cryptobyte.String
 }
 
 func (m *clientKeyExchangeMsg) marshal() ([]byte, error) {
 	var b cryptobyte.Builder
 	b.AddUint8(typeClientKeyExchange)
 	b.AddUint24LengthPrefixed(func(b *cryptobyte.Builder) {
-		b.AddBytes(m.ciphertext)
+		b.AddBytes(m.body)
 	})
 
 	return b.Bytes()
@@ -2302,7 +2302,7 @@ func (m *clientKeyExchangeMsg) unmarshal(data []byte) bool {
 	if !s.Skip(1) { // message type
 		return false
 	}
-	return readUint24LengthPrefixed(&s, &m.ciphertext) && s.Empty()
+	return s.ReadUint24LengthPrefixed(&m.body) && s.Empty()
 }
 
 type finishedMsg struct {

@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"io"
 	"slices"
+
+	"golang.org/x/crypto/cryptobyte"
 )
 
 // A keyAgreement implements the client and server side of a TLS 1.0–1.2 key
@@ -48,15 +50,10 @@ func (ka rsaKeyAgreement) generateServerKeyExchange(config *Config, cert *Certif
 }
 
 func (ka rsaKeyAgreement) processClientKeyExchange(config *Config, cert *Certificate, ckx *clientKeyExchangeMsg, version uint16) ([]byte, error) {
-	if len(ckx.ciphertext) < 2 {
+	var ciphertext []byte
+	if !readUint16LengthPrefixed(&ckx.body, &ciphertext) || !ckx.body.Empty() {
 		return nil, errClientKeyExchange
 	}
-	ciphertextLen := int(ckx.ciphertext[0])<<8 | int(ckx.ciphertext[1])
-	if ciphertextLen != len(ckx.ciphertext)-2 {
-		return nil, errClientKeyExchange
-	}
-	ciphertext := ckx.ciphertext[2:]
-
 	priv, ok := cert.PrivateKey.(crypto.Decrypter)
 	if !ok {
 		return nil, errors.New("tls: certificate private key does not implement crypto.Decrypter")
@@ -96,12 +93,16 @@ func (ka rsaKeyAgreement) generateClientKeyExchange(config *Config, clientHello 
 	if err != nil {
 		return nil, nil, err
 	}
-	ckx := new(clientKeyExchangeMsg)
-	ckx.ciphertext = make([]byte, len(encrypted)+2)
-	ckx.ciphertext[0] = byte(len(encrypted) >> 8)
-	ckx.ciphertext[1] = byte(len(encrypted))
-	copy(ckx.ciphertext[2:], encrypted)
-	return preMasterSecret, ckx, nil
+
+	var b cryptobyte.Builder
+	b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
+		b.AddBytes(encrypted)
+	})
+	body, err := b.Bytes()
+	if err != nil {
+		return nil, nil, err
+	}
+	return preMasterSecret, &clientKeyExchangeMsg{body: body}, nil
 }
 
 // sha1Hash calculates a SHA1 hash over the given byte slices.
@@ -143,9 +144,8 @@ type ecdheKeyAgreement struct {
 	version uint16
 	isRSA   bool
 
-	// ckx and preMasterSecret are generated in processServerKeyExchange
+	// preMasterSecret are generated in processServerKeyExchange
 	// and returned in generateClientKeyExchange.
-	ckx             *clientKeyExchangeMsg
 	preMasterSecret []byte
 
 	// curveID, signatureAlgorithm, and key are set by processServerKeyExchange
@@ -180,13 +180,16 @@ func (ka *ecdheKeyAgreement) generateServerKeyExchange(config *Config, cert *Cer
 	ka.key = key
 
 	// See RFC 4492, Section 5.4.
-	ecdhePublic := key.PublicKey().Bytes()
-	serverECDHEParams := make([]byte, 1+2+1+len(ecdhePublic))
-	serverECDHEParams[0] = 3 // named curve
-	serverECDHEParams[1] = byte(ka.curveID >> 8)
-	serverECDHEParams[2] = byte(ka.curveID)
-	serverECDHEParams[3] = byte(len(ecdhePublic))
-	copy(serverECDHEParams[4:], ecdhePublic)
+	var b cryptobyte.Builder
+	b.AddUint8(3) // named curve
+	b.AddUint16(uint16(ka.curveID))
+	b.AddUint8LengthPrefixed(func(b *cryptobyte.Builder) {
+		b.AddBytes(key.PublicKey().Bytes())
+	})
+	serverECDHEParams, err := b.Bytes()
+	if err != nil {
+		return nil, err
+	}
 
 	priv, ok := cert.PrivateKey.(crypto.Signer)
 	if !ok {
@@ -230,32 +233,25 @@ func (ka *ecdheKeyAgreement) generateServerKeyExchange(config *Config, cert *Cer
 		}
 	}
 
-	skx := new(serverKeyExchangeMsg)
-	sigAndHashLen := 0
 	if ka.version >= VersionTLS12 {
-		sigAndHashLen = 2
+		b.AddUint16(uint16(ka.signatureAlgorithm))
 	}
-	skx.key = make([]byte, len(serverECDHEParams)+sigAndHashLen+2+len(sig))
-	copy(skx.key, serverECDHEParams)
-	k := skx.key[len(serverECDHEParams):]
-	if ka.version >= VersionTLS12 {
-		k[0] = byte(ka.signatureAlgorithm >> 8)
-		k[1] = byte(ka.signatureAlgorithm)
-		k = k[2:]
+	b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
+		b.AddBytes(sig)
+	})
+	body, err := b.Bytes()
+	if err != nil {
+		return nil, err
 	}
-	k[0] = byte(len(sig) >> 8)
-	k[1] = byte(len(sig))
-	copy(k[2:], sig)
-
-	return skx, nil
+	return &serverKeyExchangeMsg{body: body}, nil
 }
 
 func (ka *ecdheKeyAgreement) processClientKeyExchange(config *Config, cert *Certificate, ckx *clientKeyExchangeMsg, version uint16) ([]byte, error) {
-	if len(ckx.ciphertext) == 0 || int(ckx.ciphertext[0]) != len(ckx.ciphertext)-1 {
+	var publicKey []byte
+	if !readUint8LengthPrefixed(&ckx.body, &publicKey) || !ckx.body.Empty() {
 		return nil, errClientKeyExchange
 	}
-
-	peerKey, err := ka.key.Curve().NewPublicKey(ckx.ciphertext[1:])
+	peerKey, err := ka.key.Curve().NewPublicKey(publicKey)
 	if err != nil {
 		return nil, errClientKeyExchange
 	}
@@ -268,29 +264,24 @@ func (ka *ecdheKeyAgreement) processClientKeyExchange(config *Config, cert *Cert
 }
 
 func (ka *ecdheKeyAgreement) processServerKeyExchange(config *Config, clientHello *clientHelloMsg, serverHello *serverHelloMsg, cert *x509.Certificate, skx *serverKeyExchangeMsg) error {
-	if len(skx.key) < 4 {
+	body := skx.body
+
+	var curveType uint8
+	var publicKey []byte
+	if !body.ReadUint8(&curveType) ||
+		!body.ReadUint16((*uint16)(&ka.curveID)) ||
+		!readUint8LengthPrefixed(&body, &publicKey) {
 		return errServerKeyExchange
 	}
-	if skx.key[0] != 3 { // named curve
+	serverECDHEParams := skx.body[:4+len(publicKey)]
+
+	if curveType != 3 {
+		// named curve
 		return errors.New("tls: server selected unsupported curve")
 	}
-	ka.curveID = CurveID(skx.key[1])<<8 | CurveID(skx.key[2])
 
-	publicLen := int(skx.key[3])
-	if publicLen+4 > len(skx.key) {
-		return errServerKeyExchange
-	}
-	serverECDHEParams := skx.key[:4+publicLen]
-	publicKey := serverECDHEParams[4:]
-
-	sig := skx.key[4+publicLen:]
-	if len(sig) < 2 {
-		return errServerKeyExchange
-	}
 	if ka.version >= VersionTLS12 {
-		ka.signatureAlgorithm = SignatureScheme(sig[0])<<8 | SignatureScheme(sig[1])
-		sig = sig[2:]
-		if len(sig) < 2 {
+		if !body.ReadUint16((*uint16)(&ka.signatureAlgorithm)) {
 			return errServerKeyExchange
 		}
 		switch ka.signatureAlgorithm {
@@ -298,11 +289,11 @@ func (ka *ecdheKeyAgreement) processServerKeyExchange(config *Config, clientHell
 			return errors.New("tls: server selected ML-DSA with TLS version < 1.3")
 		}
 	}
-	sigLen := int(sig[0])<<8 | int(sig[1])
-	if sigLen+2 != len(sig) {
+
+	var sig []byte
+	if !readUint16LengthPrefixed(&body, &sig) || !body.Empty() {
 		return errServerKeyExchange
 	}
-	sig = sig[2:]
 
 	if !slices.Contains(clientHello.supportedCurves, ka.curveID) {
 		return errors.New("tls: server selected unoffered curve")
@@ -318,7 +309,7 @@ func (ka *ecdheKeyAgreement) processServerKeyExchange(config *Config, clientHell
 	}
 	ka.key = key
 
-	peerKey, err := key.Curve().NewPublicKey(publicKey)
+	peerKey, err := ka.key.Curve().NewPublicKey(publicKey)
 	if err != nil {
 		return errServerKeyExchange
 	}
@@ -326,12 +317,6 @@ func (ka *ecdheKeyAgreement) processServerKeyExchange(config *Config, clientHell
 	if err != nil {
 		return errServerKeyExchange
 	}
-
-	ourPublicKey := key.PublicKey().Bytes()
-	ka.ckx = new(clientKeyExchangeMsg)
-	ka.ckx.ciphertext = make([]byte, 1+len(ourPublicKey))
-	ka.ckx.ciphertext[0] = byte(len(ourPublicKey))
-	copy(ka.ckx.ciphertext[1:], ourPublicKey)
 
 	var sigType uint8
 	var sigHash crypto.Hash
@@ -368,11 +353,19 @@ func (ka *ecdheKeyAgreement) processServerKeyExchange(config *Config, clientHell
 }
 
 func (ka *ecdheKeyAgreement) generateClientKeyExchange(config *Config, clientHello *clientHelloMsg, cert *x509.Certificate) ([]byte, *clientKeyExchangeMsg, error) {
-	if ka.ckx == nil {
+	if ka.key == nil {
 		return nil, nil, errors.New("tls: missing ServerKeyExchange message")
 	}
 
-	return ka.preMasterSecret, ka.ckx, nil
+	var b cryptobyte.Builder
+	b.AddUint8LengthPrefixed(func(b *cryptobyte.Builder) {
+		b.AddBytes(ka.key.PublicKey().Bytes())
+	})
+	body, err := b.Bytes()
+	if err != nil {
+		return nil, nil, err
+	}
+	return ka.preMasterSecret, &clientKeyExchangeMsg{body: body}, nil
 }
 
 // generateECDHEKey returns a PrivateKey that implements Diffie-Hellman
