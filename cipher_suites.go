@@ -24,7 +24,7 @@ import (
 	"github.com/RyuaNerin/go-krypto/aria"
 	"github.com/dgryski/go-camellia"
 	"github.com/emmansun/gmsm/sm4"
-	ccm "gitlab.com/go-extension/aes-ccm"
+	"gitlab.com/CoiaPrant/lib/crypto/cipher/ccm"
 	ehash "gitlab.com/go-extension/hash"
 	"golang.org/x/crypto/chacha20poly1305"
 )
