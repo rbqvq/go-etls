@@ -827,12 +827,12 @@ type Config struct {
 	// NextProtoSettings is a set of application settings (ALPS) to use
 	// with each application protocol (ALPN).
 	//
-	// Chromium has a bug while decoding large (>128 bytes) ACCEPT_CH frames
-	// with Legacy ALPS. Use GetConfigForClient to provide NextProtoSettings
-	// based on the ClientHello extensions.
-	//
-	// A client MAY offer both Legacy ALPS and ALPS.
+	// A client MAY offer both Legacy ALPS (17513) and ALPS (17613).
 	// If ALPS is present, Legacy ALPS is ignored.
+	//
+	// Chromium has a bug decoding large (>128 bytes) ACCEPT_CH frames.
+	// Use GetConfigForClient to provide a reduced set of NextProtoSettings
+	// when the client does not offer ALPS (17613).
 	//
 	// See https://crbug.com/1292069.
 	NextProtoSettings map[string][]byte

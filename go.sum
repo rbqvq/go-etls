@@ -20,6 +20,8 @@ github.com/puzpuzpuz/xsync/v4 v4.5.2 h1:VmAwXXAcQf7lm2JE1y8ErGxHAIiiMmrLkvogKaTp
 github.com/puzpuzpuz/xsync/v4 v4.5.2/go.mod h1:VJDmTCJMBt8igNxnkQd86r+8KUeN1quSfNKu5bLYFQo=
 github.com/rbqvq/go-internal v0.0.0-20260927144954-85efeaec562b h1:8gWG7gCw+xkqhc1xaWSdpqSO2OWbi7PtLRT2xbYl3Lc=
 github.com/rbqvq/go-internal v0.0.0-20260927144954-85efeaec562b/go.mod h1:DrUVZyrJU+txYW5/1kwtXQSMFio52ZOxX7yM1VHvnxs=
+gitlab.com/CoiaPrant/lib v0.0.0-20261214182750-5c2b291e9485 h1:tSxafyYU2j7kkLhQ4SwbDC1HjzPsfNzP/RKrMnavBlk=
+gitlab.com/CoiaPrant/lib v0.0.0-20261214182750-5c2b291e9485/go.mod h1:2bkDx+R5mev3Zz8osLfVOWSBE1IADWI3nW0/789Xzdw=
 gitlab.com/go-extension/aes-ccm v0.0.0-20230221065045-e58665ef23c7 h1:UNrDfkQqiEYzdMlNsVvBYOAJWZjdktqFE9tQh5BT2+4=
 gitlab.com/go-extension/aes-ccm v0.0.0-20230221065045-e58665ef23c7/go.mod h1:E+rxHvJG9H6PUdzq9NRG6csuLN3XUx98BfGOVWNYnXs=
 gitlab.com/go-extension/ffdh v0.0.0-20251208192952-367b797915cb h1:ASbVB14sRJ47XaoalmSxNUyvLky065IOKiDNyrTL8DU=
