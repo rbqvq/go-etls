@@ -16,15 +16,13 @@ import (
 	"crypto/sha512"
 	"fmt"
 	"hash"
-	"runtime"
 	"slices"
-
-	"golang.org/x/sys/cpu"
 
 	"github.com/RyuaNerin/go-krypto/aria"
 	"github.com/dgryski/go-camellia"
 	"github.com/emmansun/gmsm/sm4"
 	"gitlab.com/CoiaPrant/lib/crypto/cipher/ccm"
+	"gitlab.com/CoiaPrant/lib/sys"
 	ehash "gitlab.com/go-extension/hash"
 	"golang.org/x/crypto/chacha20poly1305"
 )
@@ -594,15 +592,7 @@ var disabledCipherSuites = map[uint16]bool{
 	TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA:   true,
 }
 
-var (
-	// Keep in sync with crypto/internal/fips140/aes/gcm.supportsAESGCM.
-	hasGCMAsmAMD64 = cpu.X86.HasAES && cpu.X86.HasPCLMULQDQ && cpu.X86.HasSSE41 && cpu.X86.HasSSSE3
-	hasGCMAsmARM64 = cpu.ARM64.HasAES && cpu.ARM64.HasPMULL
-	hasGCMAsmS390X = cpu.S390X.HasAES && cpu.S390X.HasAESCTR && cpu.S390X.HasGHASH
-	hasGCMAsmPPC64 = runtime.GOARCH == "ppc64" || runtime.GOARCH == "ppc64le"
-
-	hasAESGCMHardwareSupport = hasGCMAsmAMD64 || hasGCMAsmARM64 || hasGCMAsmS390X || hasGCMAsmPPC64
-)
+var hasAESGCMHardwareSupport = sys.HasAESGCMHardwareSupport()
 
 var aesgcmCiphers = map[uint16]bool{
 	// TLS 1.2

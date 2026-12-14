@@ -12,7 +12,7 @@ require (
 	github.com/pmorjan/kmod v1.1.1
 	github.com/puzpuzpuz/xsync/v4 v4.5.2
 	github.com/rogpeppe/go-internal v1.14.1
-	gitlab.com/CoiaPrant/lib v0.0.0-20261214182750-5c2b291e9485
+	gitlab.com/CoiaPrant/lib v0.0.0-20261214211346-f71a1f058048
 	gitlab.com/go-extension/ffdh v0.0.0-20251208192952-367b797915cb
 	gitlab.com/go-extension/hash v0.0.0-20250912170447-263d1d8375e4
 	gitlab.com/go-extension/io v0.0.0-20260929105507-614496a44375
