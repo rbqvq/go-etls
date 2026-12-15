@@ -95,11 +95,7 @@ func (c *Conn) makeClientHello() (*clientHelloMsg, []*keySharePrivateKeys, *echC
 		return nil, nil, nil, errors.New("tls: NextProtos values too large")
 	}
 
-	clientECHConfig := config.clientECHConfig()
-	innerExtensions := config.echInnerExtensions()
-	isOuterVersion := !hasExtension[*extensions.SupportedVersions](innerExtensions)
-
-	supportedVersions := config.supportedVersions(roleClient, c.quic != nil, isOuterVersion)
+	supportedVersions := config.supportedVersions(roleClient, c.quic != nil)
 	versions := slices.DeleteFunc(slices.Clone(supportedVersions), isGREASE)
 	if len(versions) == 0 {
 		return nil, nil, nil, errors.New("tls: no supported versions satisfy MinVersion and MaxVersion")
@@ -282,9 +278,10 @@ cipherSuiteLoop:
 		hello.quicTransportParameters = p
 	}
 
+	ECHConfig := config.echConfig()
 	switch {
 	case config.EncryptedClientHelloConfigList != nil:
-		if clientECHConfig.Disabled {
+		if ECHConfig.Disabled {
 			return nil, nil, nil, errors.New("tls: EncryptedClientHelloConfigList is populated, but ECH is disabled")
 		}
 
@@ -293,7 +290,8 @@ cipherSuiteLoop:
 			return nil, nil, nil, errors.New("tls: EncryptedClientHelloConfigList is populated, but no EncryptedClientHello extension is present")
 		}
 
-		if minVersion < VersionTLS13 && isOuterVersion {
+		innerExtensions := config.echInnerExtensions()
+		if minVersion < VersionTLS13 && !hasExtension[*extensions.SupportedVersions](innerExtensions) {
 			return nil, nil, nil, errors.New("tls: MinVersion must be >= VersionTLS13 or InnerExtension must be have *SupportedVersionsExtension if EncryptedClientHelloConfigList is populated")
 		}
 		if maxVersion <= VersionTLS12 {
@@ -308,19 +306,9 @@ cipherSuiteLoop:
 			return nil, nil, nil, errors.New("tls: EncryptedClientHelloConfigList contains no valid configs")
 		}
 		ech := &echClientContext{config: echConfig, kdfID: kdf.ID(), aeadID: aead.ID(), innerHello: hello.clone()}
-		ech.innerHello.encryptedClientHello = []byte{1} // indicate inner hello
-		// We need to explicitly set these 1.2 fields to nil, as we do not
-		// marshal them when encoding the inner hello, otherwise transcripts
-		// will later mismatch.
-		ech.innerHello.supportedPoints = nil
-		ech.innerHello.ticketSupported = false
-		ech.innerHello.secureRenegotiationSupported = false
-		ech.innerHello.encryptThenMAC = false
-		ech.innerHello.extendedMasterSecret = false
-		if !clientECHConfig.KeepCipherSuites {
-			ech.innerHello.cipherSuites = slices.DeleteFunc(ech.innerHello.cipherSuites, func(suite uint16) bool { return !isGREASE(suite) && cipherSuiteTLS13ByID(suite) == nil })
-		}
-		ech.innerHello.supportedVersions = slices.DeleteFunc(ech.innerHello.supportedVersions, func(v uint16) bool { return !isGREASE(v) && v < VersionTLS13 })
+
+		// Setup the inner ClientHello.
+		ECHConfig.setup(ech.innerHello)
 
 		var sharedSecret []byte
 		info := append([]byte("tls ech\x00"), ech.config.raw...)
@@ -351,9 +339,9 @@ cipherSuiteLoop:
 		}
 
 		return hello, keyShareKeys, ech, nil
-	case clientECHConfig.Disabled:
-	case clientECHConfig.Dummy != nil:
-		if err := generateAndUpdateOuterECHExtension(config.rand(), hello, clientECHConfig.Dummy); err != nil {
+	case ECHConfig.Disabled:
+	case ECHConfig.Dummy != nil:
+		if err := generateAndUpdateOuterECHExtension(c.config.rand(), hello, ECHConfig.Dummy); err != nil {
 			return nil, nil, nil, err
 		}
 	}

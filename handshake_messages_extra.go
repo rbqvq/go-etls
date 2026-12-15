@@ -164,276 +164,294 @@ func (m *clientHelloMsg) echOuterExtensions(compressed []Extension) []uint16 {
 	return echOuterExts
 }
 
-func (m *clientHelloMsg) getUnpaddedLength() int {
+func (m *clientHelloMsg) getUnpaddedLength(isInnerHello bool) int {
 	var length int
+	length += 1 // Type
+	length += 3 // Length
+	length += 2 // Version
+
+	length += 32 // Random
+
+	// SessionID
 	length += 1
-	length += 3
-	length += 2
+	if !isInnerHello {
+		length += len(m.sessionId)
+	}
 
-	length += 32
-
-	length += 1
-	length += len(m.sessionId)
-
+	// CipherSuites
 	length += 2
 	length += len(m.cipherSuites) * 2
 
+	// CompressionMethods
 	length += 1
 	length += len(m.compressionMethods)
 
-	{
-		var extLength int
-		for i := range m.exts {
-			switch m.exts[i].(type) {
-			case nil:
-			case *extensions.ServerNameIndication:
-				if len(m.serverName) == 0 {
-					continue
-				}
-				extLength += 4
+	var extLength int
+	for i := range m.exts {
+		if isInnerHello && slices.Contains(m.echOuterExts, m.exts[i].ID()) {
+			continue
+		}
 
-				// RFC 6066, Section 3
-				extLength += 2
-				extLength += 1
-				extLength += 2
-				extLength += len(m.serverName)
-			case *extensions.StatusRequest:
-				if !m.ocspStapling {
-					continue
-				}
-				extLength += 4
-
-				// RFC 4366, Section 3.6
-				extLength += 1
-				extLength += 2
-				extLength += 2
-			case *extensions.SupportedGroups:
-				if len(m.supportedCurves) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// RFC 4492, sections 5.1.1 and RFC 8446, Section 4.2.7
-				extLength += 2
-				extLength += len(m.supportedCurves) * 2
-			case *extensions.SupportedPoints:
-				if len(m.supportedPoints) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// RFC 4492, Section 5.1.2
-				extLength += 1
-				extLength += len(m.supportedPoints)
-			case *extensions.SessionTicket:
-				if !m.ticketSupported {
-					continue
-				}
-				extLength += 4
-
-				// RFC 5077, Section 3.2
-				extLength += len(m.sessionTicket)
-			case *extensions.SignatureAlgorithms:
-				if len(m.supportedSignatureAlgorithms) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// RFC 5246, Section 7.4.1.4.1
-				extLength += 2
-				extLength += len(m.supportedSignatureAlgorithms) * 2
-			case *extensions.SignatureAlgorithmsCert:
-				if len(m.supportedSignatureAlgorithmsCert) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// RFC 8446, Section 4.2.3
-				extLength += 2
-				extLength += len(m.supportedSignatureAlgorithmsCert) * 2
-			case *extensions.DelegatedCredentials:
-				if len(m.supportedSignatureAlgorithmsDC) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// RFC 9345, Section 4.1.1
-				extLength += 2
-				extLength += len(m.supportedSignatureAlgorithmsDC) * 2
-			case *extensions.RenegotiationInfo:
-				if !m.secureRenegotiationSupported {
-					continue
-				}
-				extLength += 4
-
-				// RFC 5746, Section 3.2
-				extLength += 1
-				extLength += len(m.secureRenegotiation)
-			case *extensions.EncryptThenMAC:
-				if !m.encryptThenMAC {
-					continue
-				}
-				extLength += 4
-
-				// RFC 7366
-				// empty extension_data
-			case *extensions.ExtendedMasterSecret:
-				if !m.extendedMasterSecret {
-					continue
-				}
-				extLength += 4
-
-				// RFC 7627
-				// empty extension_data
-			case *extensions.ALPN:
-				if len(m.alpnProtocols) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// RFC 7301, Section 3.1
-				extLength += 2
-				for _, proto := range m.alpnProtocols {
-					extLength += 1
-					extLength += len(proto)
-				}
-			case *extensions.LegacyALPS, *extensions.ALPS:
-				if len(m.alpsProtocols) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// draft-vvv-tls-alps-01, Section 4
-				extLength += 2
-				for _, proto := range m.alpsProtocols {
-					extLength += 1
-					extLength += len(proto)
-				}
-			case *extensions.SCT:
-				if !m.scts {
-					continue
-				}
-				extLength += 4
-
-				// RFC 6962, Section 3.3.1
-				// empty extension_data
-			case *extensions.SupportedVersions:
-				if len(m.supportedVersions) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// RFC 8446, Section 4.2.1
-				extLength += 1
-				extLength += len(m.supportedVersions) * 2
-			case *extensions.CompressedCertificate:
-				if len(m.supportedCompressionAlgorithmsCert) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// RFC 8879, Section 4
-				extLength += 1
-				extLength += len(m.supportedCompressionAlgorithmsCert) * 2
-			case *extensions.RecordSizeLimit:
-				if !m.limitSupported {
-					continue
-				}
-				extLength += 4
-
-				// RFC 8449, Section 4
-				extLength += 2
-			case *extensions.Cookie:
-				if len(m.cookie) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// RFC 8446, Section 4.2.2
-				extLength += 2
-				extLength += len(m.cookie)
-			case *extensions.KeyShare:
-				if len(m.keyShares) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// RFC 8446, Section 4.2.8
-				extLength += 2
-				for _, ks := range m.keyShares {
-					extLength += 2
-					extLength += 2
-					extLength += len(ks.data)
-				}
-			case *extensions.EarlyData:
-				if !m.earlyData {
-					continue
-				}
-				extLength += 4
-
-				// RFC 8446, Section 4.2.10
-				// empty extension_data
-			case *extensions.PSKModes:
-				if len(m.pskModes) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// RFC 8446, Section 4.2.9
-				extLength += 1
-				extLength += len(m.pskModes)
-			case *extensions.EncryptedClientHello:
-				if len(m.encryptedClientHello) == 0 {
-					continue
-				}
-
-				// RFC 9849, Section 5
-				extLength += 4
-				extLength += len(m.encryptedClientHello)
-			case *extensions.ECHOuter:
-				// RFC 9849, Section 5.1
-
-				// We don't include PaddingExtension in the inner ClientHello.
-			case *extensions.QUICTransportParameters:
-				// marshal zero-length parameters when present
-				if m.quicTransportParameters == nil {
-					continue
-				}
-				extLength += 4
-
-				// RFC 9001, Section 8.2
-				extLength += len(m.quicTransportParameters)
-			case *extensions.PreSharedKey:
-				if len(m.pskIdentities) == 0 {
-					continue
-				}
-				extLength += 4
-
-				// pre_shared_key must be the last extension
-				// RFC 8446, Section 4.2.11
-				extLength += 2
-				for _, psk := range m.pskIdentities {
-					extLength += 2
-					extLength += len(psk.label)
-					extLength += 4
-				}
-
-				extLength += 2
-				for _, binder := range m.pskBinders {
-					extLength += 1
-					extLength += len(binder)
-				}
-			case *extensions.Padding:
-			default:
-				extLength += 4
-				extLength += m.exts[i].Len(typeClientHello, false)
+		switch m.exts[i].(type) {
+		case *extensions.ServerNameIndication:
+			if len(m.serverName) == 0 {
+				continue
 			}
-		}
+			extLength += 4
 
-		if extLength > 0 {
-			length += 2
-			length += extLength
+			// RFC 6066, Section 3
+			extLength += 2                 // server_name_list length
+			extLength += 1                 // name_type = host_name
+			extLength += 2                 // host_name length
+			extLength += len(m.serverName) // host_name
+		case *extensions.StatusRequest:
+			if !m.ocspStapling {
+				continue
+			}
+			extLength += 4
+
+			// RFC 4366, Section 3.6
+			extLength += 1 // status_type = ocsp
+			extLength += 2 // empty responder_id_list
+			extLength += 2 // empty request_extensions
+		case *extensions.SupportedGroups:
+			if len(m.supportedCurves) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 4492, sections 5.1.1 and RFC 8446, Section 4.2.7
+			extLength += 2
+			extLength += len(m.supportedCurves) * 2
+		case *extensions.SupportedPoints:
+			if len(m.supportedPoints) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 4492, Section 5.1.2
+			extLength += 1
+			extLength += len(m.supportedPoints)
+		case *extensions.SessionTicket:
+			if !m.ticketSupported {
+				continue
+			}
+			extLength += 4
+
+			// RFC 5077, Section 3.2
+			extLength += len(m.sessionTicket)
+		case *extensions.SignatureAlgorithms:
+			if len(m.supportedSignatureAlgorithms) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 5246, Section 7.4.1.4.1
+			extLength += 2
+			extLength += len(m.supportedSignatureAlgorithms) * 2
+		case *extensions.SignatureAlgorithmsCert:
+			if len(m.supportedSignatureAlgorithmsCert) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 8446, Section 4.2.3
+			extLength += 2
+			extLength += len(m.supportedSignatureAlgorithmsCert) * 2
+		case *extensions.DelegatedCredentials:
+			if len(m.supportedSignatureAlgorithmsDC) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 9345, Section 4.1.1
+			extLength += 2
+			extLength += len(m.supportedSignatureAlgorithmsDC) * 2
+		case *extensions.RenegotiationInfo:
+			if !m.secureRenegotiationSupported {
+				continue
+			}
+			extLength += 4
+
+			// RFC 5746, Section 3.2
+			extLength += 1
+			extLength += len(m.secureRenegotiation)
+		case *extensions.EncryptThenMAC:
+			if !m.encryptThenMAC {
+				continue
+			}
+			extLength += 4
+
+			// RFC 7366
+			// empty extension_data
+		case *extensions.ExtendedMasterSecret:
+			if !m.extendedMasterSecret {
+				continue
+			}
+			extLength += 4
+
+			// RFC 7627
+			// empty extension_data
+		case *extensions.ALPN:
+			if len(m.alpnProtocols) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 7301, Section 3.1
+			extLength += 2
+			for _, proto := range m.alpnProtocols {
+				extLength += 1
+				extLength += len(proto)
+			}
+		case *extensions.LegacyALPS, *extensions.ALPS:
+			if len(m.alpsProtocols) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// draft-vvv-tls-alps-01, Section 4
+			extLength += 2
+			for _, proto := range m.alpsProtocols {
+				extLength += 1
+				extLength += len(proto)
+			}
+		case *extensions.SCT:
+			if !m.scts {
+				continue
+			}
+			extLength += 4
+
+			// RFC 6962, Section 3.3.1
+			// empty extension_data
+		case *extensions.SupportedVersions:
+			if len(m.supportedVersions) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 8446, Section 4.2.1
+			extLength += 1
+			extLength += len(m.supportedVersions) * 2
+		case *extensions.CompressedCertificate:
+			if len(m.supportedCompressionAlgorithmsCert) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 8879, Section 4
+			extLength += 1
+			extLength += len(m.supportedCompressionAlgorithmsCert) * 2
+		case *extensions.RecordSizeLimit:
+			if !m.limitSupported {
+				continue
+			}
+			extLength += 4
+
+			// RFC 8449, Section 4
+			extLength += 2
+		case *extensions.Cookie:
+			if len(m.cookie) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 8446, Section 4.2.2
+			extLength += 2
+			extLength += len(m.cookie)
+		case *extensions.KeyShare:
+			if len(m.keyShares) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 8446, Section 4.2.8
+			extLength += 2
+			for _, ks := range m.keyShares {
+				extLength += 2 // group
+				extLength += 2 // key_exchange length
+				extLength += len(ks.data)
+			}
+		case *extensions.EarlyData:
+			if !m.earlyData {
+				continue
+			}
+			extLength += 4
+
+			// RFC 8446, Section 4.2.10
+			// empty extension_data
+		case *extensions.PSKModes:
+			if len(m.pskModes) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 8446, Section 4.2.9
+			extLength += 1
+			extLength += len(m.pskModes)
+		case *extensions.EncryptedClientHello:
+			if len(m.encryptedClientHello) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 9849, Section 5
+			extLength += len(m.encryptedClientHello)
+		case *extensions.ECHOuter:
+			if !isInnerHello {
+				continue
+			}
+
+			if len(m.echOuterExts) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// RFC 9849, Section 5.1
+			extLength += 1 // ech_outer_extensions length
+			extLength += 2 * len(m.echOuterExts)
+		case *extensions.QUICTransportParameters:
+			// marshal zero-length parameters when present
+			if m.quicTransportParameters == nil {
+				continue
+			}
+			extLength += 4
+
+			// RFC 9001, Section 8.2
+			extLength += len(m.quicTransportParameters)
+		case *extensions.PreSharedKey:
+			if len(m.pskIdentities) == 0 {
+				continue
+			}
+			extLength += 4
+
+			// pre_shared_key must be the last extension
+			// RFC 8446, Section 4.2.11
+			extLength += 2
+			for _, psk := range m.pskIdentities {
+				extLength += 2 // identity length
+				extLength += len(psk.label)
+				extLength += 4 // obfuscated_ticket_age
+			}
+
+			extLength += 2
+			for _, binder := range m.pskBinders {
+				extLength += 1 // binder length
+				extLength += len(binder)
+			}
+		case *extensions.Padding:
+		default:
+			if !m.exts[i].Use(typeClientHello, isInnerHello) {
+				continue
+			}
+			extLength += 4
+
+			extLength += m.exts[i].Len(typeClientHello, isInnerHello)
 		}
+	}
+	if extLength > 0 {
+		length += 2
+		length += extLength
 	}
 
 	return length

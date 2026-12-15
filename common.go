@@ -1519,7 +1519,7 @@ const roleServer = false
 
 // supportedVersions returns the list of supported TLS versions, sorted from
 // highest to lowest (and hence also in preference order).
-func (c *Config) supportedVersions(isClient bool, isQUIC bool, isOuterVersion bool) []uint16 {
+func (c *Config) supportedVersions(isClient, isQUIC bool) []uint16 {
 	if c != nil && c.SupportedVersions != nil {
 		versions := slices.Clone(c.SupportedVersions)
 		c.setupGREASE(versions)
@@ -1531,7 +1531,7 @@ func (c *Config) supportedVersions(isClient bool, isQUIC bool, isOuterVersion bo
 		if (c == nil || c.MinVersion == 0) && v < VersionTLS12 && isClient {
 			continue
 		}
-		if isOuterVersion && c.EncryptedClientHelloConfigList != nil && v < VersionTLS13 {
+		if isClient && c.EncryptedClientHelloConfigList != nil && v < VersionTLS13 {
 			continue
 		}
 		if c != nil && c.MinVersion != 0 && v < c.MinVersion {
@@ -1549,7 +1549,7 @@ func (c *Config) supportedVersions(isClient bool, isQUIC bool, isOuterVersion bo
 }
 
 func (c *Config) maxSupportedVersion(isClient bool, isQUIC bool) uint16 {
-	supportedVersions := slices.DeleteFunc(c.supportedVersions(isClient, isQUIC, false), isGREASE)
+	supportedVersions := slices.DeleteFunc(c.supportedVersions(isClient, isQUIC), isGREASE)
 	if len(supportedVersions) == 0 {
 		return 0
 	}
@@ -1688,7 +1688,7 @@ func (c *Config) delegatedCredentialPreferences() []SignatureScheme {
 // mutualVersion returns the protocol version to use given the advertised
 // versions of the peer. The highest supported version is preferred.
 func (c *Config) mutualVersion(isQUIC bool, peerVersions []uint16) (uint16, bool) {
-	supportedVersions := c.supportedVersions(false, isQUIC, false)
+	supportedVersions := c.supportedVersions(false, isQUIC)
 	for _, v := range supportedVersions {
 		if isGREASE(v) {
 			continue
@@ -1992,16 +1992,16 @@ func (c *Config) updateClientHelloPadding(m *clientHelloMsg, helloRetryRequest b
 	}
 
 	length, ok := c.ClientHelloPadding(PaddingRequest{
-		UnpaddedLength:    m.getUnpaddedLength(),
+		UnpaddedLength:    m.getUnpaddedLength(false),
 		InnerHello:        m.isInnerHello(),
 		HelloRetryRequest: helloRetryRequest,
-		QUIC:              len(m.sessionId) == 0,
+		QUIC:              m.quicTransportParameters != nil,
 	})
 	m.updatePaddingExtension(length, ok)
 }
 
 func (config *Config) setupClientHello(outer, inner *clientHelloMsg, helloRetryRequest bool) error {
-	if err := config.setupInnerClientHello(outer, inner); err != nil {
+	if err := config.setupECH(outer, inner); err != nil {
 		return err
 	}
 
@@ -2036,7 +2036,7 @@ func (c *Config) extensions(isClient bool) []Extension {
 	}
 }
 
-func (c *Config) clientECHConfig() *ECHConfig {
+func (c *Config) echConfig() *ECHConfig {
 	if c.EncryptedClientHelloConfig != nil {
 		return c.EncryptedClientHelloConfig
 	}

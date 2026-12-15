@@ -22,10 +22,11 @@ type ECHCipher struct {
 
 // ECHDummyConfig represents an ECH dummy configuration.
 type ECHDummyConfig struct {
-	Disabled     bool
-	ConfigIds    []uint8
-	CipherSuites []ECHCipher
-	InnerLens    []uint16
+	Disabled      bool
+	ConfigIds     []uint8
+	CipherSuites  []ECHCipher
+	MaxNameLength uint8
+	InnerLens     []uint16
 }
 
 func (config *ECHDummyConfig) Clone() *ECHDummyConfig {
@@ -34,10 +35,11 @@ func (config *ECHDummyConfig) Clone() *ECHDummyConfig {
 	}
 
 	return &ECHDummyConfig{
-		Disabled:     config.Disabled,
-		ConfigIds:    slices.Clone(config.ConfigIds),
-		CipherSuites: slices.Clone(config.CipherSuites),
-		InnerLens:    slices.Clone(config.InnerLens),
+		Disabled:      config.Disabled,
+		ConfigIds:     slices.Clone(config.ConfigIds),
+		CipherSuites:  slices.Clone(config.CipherSuites),
+		MaxNameLength: config.MaxNameLength,
+		InnerLens:     slices.Clone(config.InnerLens),
 	}
 }
 
@@ -69,6 +71,9 @@ func generateAndUpdateOuterECHExtension(rand io.Reader, outer *clientHelloMsg, d
 	if dummyConfig.Disabled {
 		return nil
 	}
+	if dummyConfig.MaxNameLength != 0 {
+		return nil
+	}
 
 	id := dummyConfig.pickConfigId()
 	suite := dummyConfig.pickCipherSuite()
@@ -91,6 +96,73 @@ func generateAndUpdateOuterECHExtension(rand io.Reader, outer *clientHelloMsg, d
 
 	payload := make([]byte, length)
 	if _, err := io.ReadFull(rand, payload); err != nil {
+		return fmt.Errorf("tls: grease ech: %s", err)
+	}
+
+	outer.encryptedClientHello, err = generateOuterECHExt(id, suite.KDF.ID(), suite.AEAD.ID(), dummyPublicKey, payload)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func calculateInnerClientHello(inner *clientHelloMsg, maxNameLength int) int {
+	encodedLen := inner.getUnpaddedLength(true) - 4
+
+	var paddingLen int
+	if inner.serverName != "" {
+		paddingLen = max(0, maxNameLength-len(inner.serverName))
+	} else {
+		paddingLen = maxNameLength + 9
+	}
+	paddingLen += 31 - ((encodedLen + paddingLen - 1) % 32)
+
+	return encodedLen + paddingLen
+}
+
+func (c *Config) setupDummyECH(outer *clientHelloMsg) error {
+	if len(outer.encryptedClientHello) != 0 {
+		return nil
+	}
+
+	echConfig := c.echConfig()
+	if echConfig == nil || echConfig.Dummy == nil {
+		return nil
+	}
+
+	dummyConfig := echConfig.Dummy
+	if dummyConfig.Disabled {
+		return nil
+	}
+
+	id := dummyConfig.pickConfigId()
+	suite := dummyConfig.pickCipherSuite()
+
+	dummyKey, err := suite.KEM.GenerateKey()
+	if err != nil {
+		return fmt.Errorf("tls: grease ech: %s", err)
+	}
+	dummyPublicKey := dummyKey.PublicKey().Bytes()
+
+	var overhead int
+	switch suite.AEAD {
+	case hpke.AES128GCM(), hpke.AES256GCM(), hpke.ChaCha20Poly1305():
+		overhead = 16
+	default:
+		return fmt.Errorf("tls: grease ech: invalid aead %#x", suite.AEAD.ID())
+	}
+
+	inner := outer.clone()
+	echConfig.setup(inner)
+
+	inner.exts = c.echInnerExtensions()
+	c.setupClientHelloExtensions(outer, inner)
+
+	length := calculateInnerClientHello(inner, int(dummyConfig.MaxNameLength))
+	length += overhead
+
+	payload := make([]byte, length)
+	if _, err := io.ReadFull(c.rand(), payload); err != nil {
 		return fmt.Errorf("tls: grease ech: %s", err)
 	}
 

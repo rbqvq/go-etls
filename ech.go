@@ -437,7 +437,7 @@ func decryptECHPayload(context *hpke.Recipient, hello, payload []byte) ([]byte, 
 
 func generateOuterECHExt(id uint8, kdfID, aeadID uint16, encodedKey []byte, payload []byte) ([]byte, error) {
 	var b cryptobyte.Builder
-	b.AddUint8(0) // outer
+	b.AddUint8(uint8(outerECHExt)) // outer
 	b.AddUint16(kdfID)
 	b.AddUint16(aeadID)
 	b.AddUint8(id)
@@ -543,41 +543,31 @@ func parseECHExt(ext []byte) (echType echExtType, cs echCipher, configID uint8, 
 		return
 	}
 	echType = echExtType(echInt)
-	if echType == innerECHExt {
+	switch echType {
+	case innerECHExt:
 		if !s.Empty() {
 			err = errMalformedECHExt
 			return
 		}
 		return echType, cs, 0, nil, nil, nil
-	}
-	if echType != outerECHExt {
+	case outerECHExt:
+		if !s.ReadUint16(&cs.KDFID) ||
+			!s.ReadUint16(&cs.AEADID) ||
+			!s.ReadUint8(&configID) ||
+			!readUint16LengthPrefixed(&s, &encap) ||
+			!readUint16LengthPrefixed(&s, &payload) ||
+			!s.Empty() {
+			err = errMalformedECHExt
+			return
+		}
+
+		// NOTE: clone encap and payload so that mutating them does not mutate the
+		// raw extension bytes.
+		return echType, cs, configID, bytes.Clone(encap), bytes.Clone(payload), nil
+	default:
 		err = errInvalidECHExt
 		return
 	}
-	if !s.ReadUint16(&cs.KDFID) {
-		err = errMalformedECHExt
-		return
-	}
-	if !s.ReadUint16(&cs.AEADID) {
-		err = errMalformedECHExt
-		return
-	}
-	if !s.ReadUint8(&configID) {
-		err = errMalformedECHExt
-		return
-	}
-	if !readUint16LengthPrefixed(&s, &encap) {
-		err = errMalformedECHExt
-		return
-	}
-	if !readUint16LengthPrefixed(&s, &payload) {
-		err = errMalformedECHExt
-		return
-	}
-
-	// NOTE: clone encap and payload so that mutating them does not mutate the
-	// raw extension bytes.
-	return echType, cs, configID, bytes.Clone(encap), bytes.Clone(payload), nil
 }
 
 func (c *Conn) processECHClientHello(outer *clientHelloMsg, echKeys []EncryptedClientHelloKey) (*clientHelloMsg, *echServerContext, error) {

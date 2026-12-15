@@ -37,6 +37,33 @@ type ECHConfig struct {
 	CompressedExtensions []Extension
 }
 
+func (c *ECHConfig) setup(inner *clientHelloMsg) {
+	inner.encryptedClientHello = []byte{byte(innerECHExt)} // indicate inner hello
+
+	// We need to explicitly set these 1.2 fields to nil, as we do not
+	// marshal them when encoding the inner hello, otherwise transcripts
+	// will later mismatch.
+	inner.supportedPoints = nil
+	inner.ticketSupported = false
+	inner.secureRenegotiationSupported = false
+	inner.encryptThenMAC = false
+	inner.extendedMasterSecret = false
+	if !c.KeepCipherSuites {
+		inner.cipherSuites = slices.DeleteFunc(inner.cipherSuites, func(suite uint16) bool {
+			if isGREASE(suite) {
+				return false
+			}
+			return cipherSuiteTLS13ByID(suite) == nil
+		})
+	}
+	inner.supportedVersions = slices.DeleteFunc(inner.supportedVersions, func(v uint16) bool {
+		if isGREASE(v) {
+			return false
+		}
+		return v < VersionTLS13
+	})
+}
+
 func (config *ECHConfig) Clone() *ECHConfig {
 	if config == nil {
 		return nil
@@ -53,10 +80,10 @@ func (config *ECHConfig) Clone() *ECHConfig {
 }
 
 func (c *Config) echInnerExtensions() []Extension {
-	config := c.clientECHConfig()
+	echConfig := c.echConfig()
 	switch {
-	case config.InnerExtensions != nil:
-		return cloneExtensions(config.InnerExtensions)
+	case echConfig.InnerExtensions != nil:
+		return cloneExtensions(echConfig.InnerExtensions)
 	case c.Defaults.AllSupportedExtensions:
 		return fullInnerExtensions()
 	default:
@@ -65,10 +92,10 @@ func (c *Config) echInnerExtensions() []Extension {
 }
 
 func (c *Config) echOuterExtensions() []Extension {
-	config := c.clientECHConfig()
+	echConfig := c.echConfig()
 	switch {
-	case config.OuterExtensions != nil:
-		return cloneExtensions(config.OuterExtensions)
+	case echConfig.OuterExtensions != nil:
+		return cloneExtensions(echConfig.OuterExtensions)
 	case c.Defaults.AllSupportedExtensions:
 		return fullOuterExtensions()
 	default:
@@ -77,47 +104,15 @@ func (c *Config) echOuterExtensions() []Extension {
 }
 
 func (c *Config) echCompressedExtensions() []Extension {
-	config := c.clientECHConfig()
+	echConfig := c.echConfig()
 	switch {
-	case config.CompressedExtensions != nil:
-		return cloneExtensions(config.CompressedExtensions)
+	case echConfig.CompressedExtensions != nil:
+		return cloneExtensions(echConfig.CompressedExtensions)
 	case c.Defaults.AllSupportedExtensions:
 		return fullCompressedExtensions()
 	default:
 		return defaultCompressedExtensions()
 	}
-}
-
-func generateOuterPSK(rand io.Reader, outer, inner *clientHelloMsg) error {
-	if inner.pskIdentities == nil || inner.pskBinders == nil || !hasExtension[*extensions.PreSharedKey](outer.exts) {
-		outer.pskIdentities = nil
-		outer.pskBinders = nil
-		return nil
-	}
-
-	outer.pskIdentities = make([]pskIdentity, len(inner.pskIdentities))
-	for i := range outer.pskIdentities {
-		outer.pskIdentities[i].label = make([]byte, len(inner.pskIdentities[i].label))
-		if _, err := io.ReadFull(rand, outer.pskIdentities[i].label); err != nil {
-			return err
-		}
-
-		var obfuscatedTicketAge [4]byte
-		if _, err := rand.Read(obfuscatedTicketAge[:]); err != nil {
-			return err
-		}
-		outer.pskIdentities[i].obfuscatedTicketAge = byteorder.BEUint32(obfuscatedTicketAge[:])
-	}
-
-	outer.pskBinders = make([][]byte, len(inner.pskBinders))
-	for i := range outer.pskBinders {
-		outer.pskBinders[i] = make([]byte, len(inner.pskBinders[i]))
-		if _, err := io.ReadFull(rand, outer.pskBinders[i]); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 func (c *Config) alignClientHelloExtensions(inner, outer *clientHelloMsg) {
@@ -146,23 +141,8 @@ func (c *Config) alignClientHelloExtensions(inner, outer *clientHelloMsg) {
 	})
 }
 
-func (c *Config) setupInnerClientHello(outer, inner *clientHelloMsg) error {
-	if !inner.isInnerHello() {
-		return nil
-	}
-
-	// Any extensions which have changed in hello, but are mirrored in the
-	// outer hello and compressed, need to be copied to the outer hello, so
-	// they can be properly decompressed by the server
-	outer.cookie = inner.cookie       // HelloRetryRequest
-	outer.keyShares = inner.keyShares // HelloRetryRequest
-	outer.pskModes = inner.pskModes
-	outer.earlyData = inner.earlyData
-	if err := generateOuterPSK(c.rand(), outer, inner); err != nil {
-		return err
-	}
-
-	// If we already setup, update the ECHOuterExtension only.
+func (c *Config) setupClientHelloExtensions(outer, inner *clientHelloMsg) error {
+	// If we already setup, update ECHOuterExtension value only.
 	if inner.echCompressedExts != nil {
 		inner.echOuterExts = outer.echOuterExtensions(inner.echCompressedExts)
 		return nil
@@ -171,6 +151,7 @@ func (c *Config) setupInnerClientHello(outer, inner *clientHelloMsg) error {
 	// Align the extensions in the inner ClientHello with the outer ClientHello if needed.
 	c.alignClientHelloExtensions(inner, outer)
 
+	// Setup the ECHOuterExtension.
 	compressed := c.echCompressedExtensions()
 	exts := make([]Extension, 0, len(inner.exts)+len(compressed))
 	echCompressedExts := make([]Extension, 0, len(compressed))
@@ -215,4 +196,55 @@ func (c *Config) setupInnerClientHello(outer, inner *clientHelloMsg) error {
 	inner.echCompressedExts = echCompressedExts
 	inner.echOuterExts = outer.echOuterExtensions(echCompressedExts)
 	return nil
+}
+
+func generateOuterPSK(rand io.Reader, outer, inner *clientHelloMsg) error {
+	if inner.pskIdentities == nil || inner.pskBinders == nil || !hasExtension[*extensions.PreSharedKey](outer.exts) {
+		outer.pskIdentities = nil
+		outer.pskBinders = nil
+		return nil
+	}
+
+	outer.pskIdentities = make([]pskIdentity, len(inner.pskIdentities))
+	for i := range outer.pskIdentities {
+		outer.pskIdentities[i].label = make([]byte, len(inner.pskIdentities[i].label))
+		if _, err := io.ReadFull(rand, outer.pskIdentities[i].label); err != nil {
+			return err
+		}
+
+		var obfuscatedTicketAge [4]byte
+		if _, err := rand.Read(obfuscatedTicketAge[:]); err != nil {
+			return err
+		}
+		outer.pskIdentities[i].obfuscatedTicketAge = byteorder.BEUint32(obfuscatedTicketAge[:])
+	}
+
+	outer.pskBinders = make([][]byte, len(inner.pskBinders))
+	for i := range outer.pskBinders {
+		outer.pskBinders[i] = make([]byte, len(inner.pskBinders[i]))
+		if _, err := io.ReadFull(rand, outer.pskBinders[i]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (c *Config) setupECH(outer, inner *clientHelloMsg) error {
+	if !inner.isInnerHello() {
+		return c.setupDummyECH(outer)
+	}
+
+	// Any extensions which have changed in hello, but are mirrored in the
+	// outer hello and compressed, need to be copied to the outer hello, so
+	// they can be properly decompressed by the server
+	outer.cookie = inner.cookie       // HelloRetryRequest
+	outer.keyShares = inner.keyShares // HelloRetryRequest
+	outer.pskModes = inner.pskModes
+	outer.earlyData = inner.earlyData
+	if err := generateOuterPSK(c.rand(), outer, inner); err != nil {
+		return err
+	}
+
+	return c.setupClientHelloExtensions(outer, inner)
 }
