@@ -45,7 +45,7 @@ func TestSkipBadConfigs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, _, _, _ := pickECHConfig(configs)
+	config, _, _, _ := pickECHConfig(configs, nil)
 	if config != nil {
 		t.Fatal("pickECHConfig picked an invalid config")
 	}
@@ -61,7 +61,7 @@ func TestPickECHConfigWithInvalidAEADID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config, _, _, _ := pickECHConfig(configs); config != nil {
+	if config, _, _, _ := pickECHConfig(configs, nil); config != nil {
 		t.Fatalf("got %v, want nil", config)
 	}
 }

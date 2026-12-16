@@ -155,7 +155,7 @@ func parseECHConfigList(data []byte) ([]echConfig, error) {
 	return configs, nil
 }
 
-func pickECHConfig(list []echConfig) (*echConfig, hpke.PublicKey, hpke.KDF, hpke.AEAD) {
+func pickECHConfig(list []echConfig, preferences []uint16) (*echConfig, hpke.PublicKey, hpke.KDF, hpke.AEAD) {
 	for _, ec := range list {
 		if !validDNSName(string(ec.PublicName)) {
 			continue
@@ -183,7 +183,10 @@ func pickECHConfig(list []echConfig) (*echConfig, hpke.PublicKey, hpke.KDF, hpke
 			// excessive.
 			continue
 		}
-		for _, cs := range ec.SymmetricCipherSuite {
+		var hpkeKDF hpke.KDF
+		var hpkeAEAD hpke.AEAD
+		found := false
+		for i, cs := range ec.SymmetricCipherSuite {
 			// All of the supported AEADs and KDFs are fine, rather than
 			// imposing some sort of preference here, we just pick the first
 			// valid suite.
@@ -200,7 +203,17 @@ func pickECHConfig(list []echConfig) (*echConfig, hpke.PublicKey, hpke.KDF, hpke
 			if err != nil {
 				continue
 			}
-			return &ec, pub, kdf, aead
+			if len(preferences) == 0 {
+				return &ec, pub, kdf, aead
+			}
+			if !(i == 0 || slices.Contains(preferences, cs.AEADID)) {
+				continue
+			}
+			hpkeKDF, hpkeAEAD = kdf, aead
+			found = true
+		}
+		if found {
+			return &ec, pub, hpkeKDF, hpkeAEAD
 		}
 	}
 	return nil, nil, nil, nil

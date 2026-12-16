@@ -301,7 +301,7 @@ cipherSuiteLoop:
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		echConfig, echPK, kdf, aead := pickECHConfig(echConfigs)
+		echConfig, echPK, kdf, aead := pickECHConfig(echConfigs, ECHConfig.preferences())
 		if echConfig == nil {
 			return nil, nil, nil, errors.New("tls: EncryptedClientHelloConfigList contains no valid configs")
 		}

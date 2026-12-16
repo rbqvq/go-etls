@@ -6,11 +6,13 @@ package tls
 
 import (
 	"cmp"
+	"crypto/hpke"
 	"fmt"
 	"io"
 	"reflect"
 	"slices"
 
+	"gitlab.com/CoiaPrant/lib/sys"
 	"gitlab.com/go-extension/tls/extensions"
 	"gitlab.com/go-extension/tls/internal/byteorder"
 )
@@ -22,6 +24,20 @@ type ECHConfig struct {
 	// Dummy are the parameters used by the client when it
 	// offers the dummy ECH extension.
 	Dummy *ECHDummyConfig
+
+	// Preferences specifies the preferred HPKE AEADs for ECH cipher suite
+	// selection.
+	//
+	// When multiple compatible cipher suites are available, AEADs are preferred
+	// in the order listed here. Any remaining compatible cipher suites are then
+	// considered in their configured order.
+	//
+	// If Preferences is nil, a hardware-aware default preference is used
+	// (AES-GCM on systems with AES hardware acceleration, otherwise
+	// ChaCha20-Poly1305). If Preferences is empty, no AEAD preference is
+	// applied and compatible cipher suites are selected in their configured
+	// order.
+	Preferences []hpke.AEAD
 
 	// KeepCipherSuites controls whether to keep non-TLS 1.3 cipher suites
 	// in ClientHelloInner.
@@ -64,6 +80,20 @@ func (c *ECHConfig) setup(inner *clientHelloMsg) {
 	})
 }
 
+func (c *ECHConfig) preferences() []uint16 {
+	if c.Preferences != nil {
+		preference := make([]uint16, 0, len(c.Preferences))
+		for _, aead := range c.Preferences {
+			preference = append(preference, aead.ID())
+		}
+		return preference
+	}
+	if sys.HasAESGCMHardwareSupport() {
+		return []uint16{hpke.AES128GCM().ID(), hpke.AES256GCM().ID()}
+	}
+	return []uint16{hpke.ChaCha20Poly1305().ID()}
+}
+
 func (config *ECHConfig) Clone() *ECHConfig {
 	if config == nil {
 		return nil
@@ -72,6 +102,7 @@ func (config *ECHConfig) Clone() *ECHConfig {
 	return &ECHConfig{
 		Disabled:             config.Disabled,
 		Dummy:                config.Dummy.Clone(),
+		Preferences:          slices.Clone(config.Preferences),
 		KeepCipherSuites:     config.KeepCipherSuites,
 		InnerExtensions:      slices.Clone(config.InnerExtensions),
 		OuterExtensions:      slices.Clone(config.OuterExtensions),
