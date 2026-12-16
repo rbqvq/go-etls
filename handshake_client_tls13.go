@@ -323,8 +323,18 @@ func (hs *clientHandshakeStateTLS13) processHelloRetryRequest() error {
 		}
 	case hs.serverHello.encryptedClientHello != nil:
 		// Unsolicited ECH extension should be rejected
-		c.sendAlert(alertUnsupportedExtension)
-		return errors.New("tls: unexpected encrypted client hello extension in serverHello")
+		if len(hs.hello.encryptedClientHello) == 0 {
+			c.sendAlert(alertUnsupportedExtension)
+			return errors.New("tls: server sent an unsolicited encrypted_client_hello extension")
+		}
+
+		// RFC 9849, Section 6.2: when GREASE was sent, the client MUST
+		// syntactically validate any ECH extension in HelloRetryRequest and
+		// abort with decode_error if invalid; otherwise it ignores it.
+		if len(hs.serverHello.encryptedClientHello) != 8 {
+			c.sendAlert(alertDecodeError)
+			return errors.New("tls: malformed encrypted client hello extension")
+		}
 	}
 
 	// The only HelloRetryRequest extensions we support are key_share and
@@ -513,9 +523,16 @@ func (hs *clientHandshakeStateTLS13) processServerHello() error {
 		return errors.New("tls: server sent a cookie in a normal ServerHello")
 	}
 
+	// RFC 9849 permits this extension in HelloRetryRequest. A final
+	// ServerHello signals ECH acceptance in its random field.
 	if hs.serverHello.encryptedClientHello != nil {
-		c.sendAlert(alertUnsupportedExtension)
-		return errors.New("tls: unexpected encrypted client hello extension in server hello")
+		if len(hs.hello.encryptedClientHello) == 0 {
+			c.sendAlert(alertUnsupportedExtension)
+			return errors.New("tls: server sent an unsolicited encrypted_client_hello extension")
+		}
+
+		c.sendAlert(alertIllegalParameter)
+		return errors.New("tls: server sent encrypted_client_hello extension in ServerHello")
 	}
 
 	if hs.serverHello.serverNameAck {
@@ -759,13 +776,26 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 
 		c.serverProtocolSetting = encryptedExtensions.alpnSetting
 	}
-	if hs.echContext != nil {
+	if encryptedExtensions.echRetryConfigs != nil {
 		switch {
-		case hs.echContext.echRejected:
+		case hs.echContext != nil:
+			if c.echAccepted {
+				c.sendAlert(alertUnsupportedExtension)
+				return errors.New("tls: server sent encrypted client hello retry configs after accepting encrypted client hello")
+			}
+
 			hs.echContext.retryConfigs = encryptedExtensions.echRetryConfigs
-		case encryptedExtensions.echRetryConfigs != nil:
+		case len(hs.hello.encryptedClientHello) != 0:
+			// RFC 9849, Section 6.2: when GREASE was sent, the client MUST
+			// syntactically validate retry_configs and abort with decode_error
+			// if invalid; otherwise it ignores them and MUST NOT save them.
+			if _, err := parseECHConfigList(encryptedExtensions.echRetryConfigs); err != nil {
+				c.sendAlert(alertDecodeError)
+				return err
+			}
+		default:
 			c.sendAlert(alertUnsupportedExtension)
-			return errors.New("tls: server sent encrypted client hello retry configs after accepting encrypted client hello")
+			return errors.New("tls: server sent unsolicited encrypted client hello retry configs")
 		}
 	}
 
@@ -1040,9 +1070,17 @@ func (hs *clientHandshakeStateTLS13) sendClientParameters() error {
 	}
 
 	if hs.echContext != nil && hs.echContext.echRejected {
-		if _, err := hs.c.writeHandshakeRecord(&encryptedExtensionsMsg{}, hs.transcript); err != nil {
+		encryptedExtensions := new(encryptedExtensionsMsg)
+		encryptedExtensions.alpnSettingLegacy = hs.parameters.alpnSettingLegacy
+		encryptedExtensions.alpnSettingPresent = hs.parameters.alpnSettingPresent
+		encryptedExtensions.alpnSetting = nil
+		encryptedExtensions.exts = hs.extensions
+
+		if _, err := hs.c.writeHandshakeRecord(encryptedExtensions, hs.transcript); err != nil {
 			return err
 		}
+
+		c.clientProtocolSetting = nil
 		return nil
 	}
 
