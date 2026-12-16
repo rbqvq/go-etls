@@ -49,6 +49,21 @@ type ConnectionState struct {
 	// has been used.
 	VerifiedDC bool
 
+	// ECHGenerated indicates whether GREASE ECH was offered by us.
+	//
+	// When true, the Conn is a restricted one that drops Set calls, and
+	// ConnectionState fills only MinVersion and MaxVersion.
+	//
+	// It is only filled on the client side.
+	ECHGenerated bool
+
+	// ECHOffered indicates if Encrypted Client Hello was offered by us.
+	//
+	// If GREASE ECH is used, this will be false.
+	//
+	// It is only filled on the client side.
+	ECHOffered bool
+
 	// ECHAccepted indicates if Encrypted Client Hello was offered by the client
 	// and accepted by the server.
 	ECHAccepted bool
@@ -60,6 +75,12 @@ type ConnectionState struct {
 	// HelloRetryRequest indicates whether we sent a HelloRetryRequest if we
 	// are a server, or if we received a HelloRetryRequest if we are a client.
 	HelloRetryRequest bool
+}
+
+// ECHRejected reports whether ECH was offered by us but not accepted by the server.
+// It is only meaningful on the client side.
+func (s *ConnectionState) ECHRejected() bool {
+	return s.ECHOffered && !s.ECHAccepted
 }
 
 // Conn provides per-connection handshake state and extension state storage
@@ -92,6 +113,9 @@ type Extension interface {
 	//
 	// When this returns true, Len and Marshal will be called to encode the
 	// extension.
+	//
+	// isInnerHello is true if the extension is used in the ECH InnerHello and
+	// was not compressed from the Outer. Otherwise it is false.
 	Use(messageType uint8, isInnerHello bool) bool
 
 	// Len returns the encoded byte length of the extension payload (excluding
@@ -100,6 +124,9 @@ type Extension interface {
 	//
 	// The returned length is used for padding and framing calculations and must
 	// match the number of bytes written by Marshal.
+	//
+	// isInnerHello is true if the extension is used in the ECH InnerHello and
+	// was not compressed from the Outer. Otherwise it is false.
 	Len(messageType uint8, isInnerHello bool) int
 
 	// Marshal writes the extension payload into b for messageType and
@@ -108,6 +135,12 @@ type Extension interface {
 	// During HelloRetryRequest flows, HRR state must be recorded before Marshal
 	// runs, and a second call for the same messageType must not be treated as
 	// an HRR round.
+	//
+	// If ConnectionState().ECHRejected() is true, Marshal must write a
+	// non-sensitive extension payload.
+	//
+	// isInnerHello is true if the extension is used in the ECH InnerHello and
+	// was not compressed from the Outer. Otherwise it is false.
 	Marshal(messageType uint8, isInnerHello bool, b *cryptobyte.Builder)
 
 	// Unmarshal decodes extData for messageType.
@@ -118,7 +151,7 @@ type Extension interface {
 	// update state idempotently rather than appending duplicate entries.
 	//
 	// If false, handshake will abort with alertDecodeError.
-	// If non-nil error, handshake will abort with alertIllegalParameters.
+	// If non-nil error, handshake will abort with alertIllegalParameter.
 	Unmarshal(messageType uint8, extData cryptobyte.String) (bool, error)
 
 	// Clone returns a copy of the extension safe for concurrent use across

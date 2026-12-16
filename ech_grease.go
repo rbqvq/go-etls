@@ -106,6 +106,15 @@ func generateAndUpdateOuterECHExtension(rand io.Reader, outer *clientHelloMsg, d
 	return nil
 }
 
+func makeClientHelloExtensions(hello *clientHelloMsg, exts []Extension) error {
+	hello.exts = exts
+
+	maxVersion := hello.supportedVersions[0]
+	minVersion := hello.supportedVersions[len(hello.supportedVersions)-1]
+	initialExtensions(exts, minVersion, maxVersion)
+	return nil
+}
+
 func calculateInnerClientHello(inner *clientHelloMsg, maxNameLength int) int {
 	encodedLen := inner.getUnpaddedLength(true) - 4
 
@@ -153,9 +162,8 @@ func (c *Config) setupDummyECH(outer *clientHelloMsg) error {
 	}
 
 	inner := outer.clone()
-	echConfig.setup(inner)
-
-	inner.exts = c.echInnerExtensions()
+	setupECH(inner, echConfig)
+	makeClientHelloExtensions(inner, c.echInnerExtensions())
 	c.setupClientHelloExtensions(outer, inner)
 
 	length := calculateInnerClientHello(inner, int(dummyConfig.MaxNameLength))

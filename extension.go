@@ -16,6 +16,9 @@ type extensionState struct {
 }
 
 func (s *extensionState) Get(key any) (any, bool) {
+	if s == nil {
+		return nil, false
+	}
 	if s.storage == nil {
 		return nil, false
 	}
@@ -25,6 +28,9 @@ func (s *extensionState) Get(key any) (any, bool) {
 }
 
 func (s *extensionState) Set(key, value any) {
+	if s == nil {
+		return
+	}
 	if s.storage == nil {
 		s.storage = make(map[any]any)
 	}
@@ -32,9 +38,9 @@ func (s *extensionState) Set(key, value any) {
 }
 
 type extensionConn struct {
-	conn       *Conn
 	minVersion uint16
 	maxVersion uint16
+	conn       *Conn
 	*extensionState
 }
 
@@ -42,18 +48,26 @@ func (c *extensionConn) ConnectionState() extensions.ConnectionState {
 	var state extensions.ConnectionState
 	state.MinVersion = c.minVersion
 	state.MaxVersion = c.maxVersion
-	state.Version = c.conn.vers
-	state.DidResume = c.conn.didResume
-	state.CipherSuite = c.conn.cipherSuite
-	state.SelectedGroup = uint16(c.conn.curveID)
-	state.NegotiatedProtocol = c.conn.clientProtocol
-	state.ClientProtocolSetting = c.conn.clientProtocolSetting
-	state.ServerProtocolSetting = c.conn.serverProtocolSetting
-	state.ServerName = c.conn.serverName
-	state.VerifiedDC = c.conn.verifiedDC != nil
-	state.ECHAccepted = c.conn.echAccepted
-	state.EarlyDataAccepted = c.conn.earlyDataAccepted()
-	state.HelloRetryRequest = c.conn.didHRR
+
+	switch c.conn == nil {
+	case true:
+		state.ECHGenerated = true
+	default:
+		state.Version = c.conn.vers
+		state.DidResume = c.conn.didResume
+		state.CipherSuite = c.conn.cipherSuite
+		state.SelectedGroup = uint16(c.conn.curveID)
+		state.NegotiatedProtocol = c.conn.clientProtocol
+		state.ClientProtocolSetting = c.conn.clientProtocolSetting
+		state.ServerProtocolSetting = c.conn.serverProtocolSetting
+		state.ServerName = c.conn.serverName
+		state.VerifiedDC = c.conn.verifiedDC != nil
+		state.ECHGenerated = false
+		state.ECHOffered = c.conn.isClient && c.conn.config.EncryptedClientHelloConfig != nil
+		state.ECHAccepted = c.conn.echAccepted
+		state.EarlyDataAccepted = c.conn.earlyDataAccepted()
+		state.HelloRetryRequest = c.conn.didHRR
+	}
 	return state
 }
 
@@ -78,11 +92,21 @@ func shuffleExtensions(exts []Extension) {
 	})
 }
 
+func initialExtensions(exts []Extension, minVersion, maxVersion uint16) {
+	conn := &extensionConn{
+		minVersion: minVersion,
+		maxVersion: maxVersion,
+	}
+	for i := range exts {
+		exts[i].Initialize(conn)
+	}
+}
+
 func (c *Conn) initialExtensions(exts []Extension, minVersion, maxVersion uint16) {
 	conn := &extensionConn{
-		conn:           c,
 		minVersion:     minVersion,
 		maxVersion:     maxVersion,
+		conn:           c,
 		extensionState: c.extensionState,
 	}
 	for i := range exts {

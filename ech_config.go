@@ -53,33 +53,6 @@ type ECHConfig struct {
 	CompressedExtensions []Extension
 }
 
-func (c *ECHConfig) setup(inner *clientHelloMsg) {
-	inner.encryptedClientHello = []byte{byte(innerECHExt)} // indicate inner hello
-
-	// We need to explicitly set these 1.2 fields to nil, as we do not
-	// marshal them when encoding the inner hello, otherwise transcripts
-	// will later mismatch.
-	inner.supportedPoints = nil
-	inner.ticketSupported = false
-	inner.secureRenegotiationSupported = false
-	inner.encryptThenMAC = false
-	inner.extendedMasterSecret = false
-	if !c.KeepCipherSuites {
-		inner.cipherSuites = slices.DeleteFunc(inner.cipherSuites, func(suite uint16) bool {
-			if isGREASE(suite) {
-				return false
-			}
-			return cipherSuiteTLS13ByID(suite) == nil
-		})
-	}
-	inner.supportedVersions = slices.DeleteFunc(inner.supportedVersions, func(v uint16) bool {
-		if isGREASE(v) {
-			return false
-		}
-		return v < VersionTLS13
-	})
-}
-
 func (c *ECHConfig) preferences() []uint16 {
 	if c.Preferences != nil {
 		preference := make([]uint16, 0, len(c.Preferences))
@@ -144,6 +117,33 @@ func (c *Config) echCompressedExtensions() []Extension {
 	default:
 		return defaultCompressedExtensions()
 	}
+}
+
+func setupECH(inner *clientHelloMsg, c *ECHConfig) {
+	inner.encryptedClientHello = []byte{byte(innerECHExt)} // indicate inner hello
+
+	// We need to explicitly set these 1.2 fields to nil, as we do not
+	// marshal them when encoding the inner hello, otherwise transcripts
+	// will later mismatch.
+	inner.supportedPoints = nil
+	inner.ticketSupported = false
+	inner.secureRenegotiationSupported = false
+	inner.encryptThenMAC = false
+	inner.extendedMasterSecret = false
+	if !c.KeepCipherSuites {
+		inner.cipherSuites = slices.DeleteFunc(inner.cipherSuites, func(suite uint16) bool {
+			if isGREASE(suite) {
+				return false
+			}
+			return cipherSuiteTLS13ByID(suite) == nil
+		})
+	}
+	inner.supportedVersions = slices.DeleteFunc(inner.supportedVersions, func(v uint16) bool {
+		if isGREASE(v) {
+			return false
+		}
+		return v < VersionTLS13
+	})
 }
 
 func (c *Config) alignClientHelloExtensions(inner, outer *clientHelloMsg) {

@@ -306,9 +306,7 @@ cipherSuiteLoop:
 			return nil, nil, nil, errors.New("tls: EncryptedClientHelloConfigList contains no valid configs")
 		}
 		ech := &echClientContext{config: echConfig, kdfID: kdf.ID(), aeadID: aead.ID(), innerHello: hello.clone()}
-
-		// Setup the inner ClientHello.
-		ECHConfig.setup(ech.innerHello)
+		setupECH(ech.innerHello, ECHConfig)
 
 		var sharedSecret []byte
 		info := append([]byte("tls ech\x00"), ech.config.raw...)
