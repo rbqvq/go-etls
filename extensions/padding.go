@@ -12,7 +12,8 @@ import (
 var _ Extension = (*Padding)(nil)
 
 type Padding struct {
-	Length uint16
+	Present bool
+	Length  uint16
 }
 
 func (*Padding) ID() uint16 {
@@ -21,11 +22,11 @@ func (*Padding) ID() uint16 {
 
 func (*Padding) Initialize(conn Conn) {}
 
-func (*Padding) Use(messageType uint8, isInnerHello bool) bool {
+func (extension *Padding) Use(messageType uint8, isInnerHello bool) bool {
 	switch messageType {
 	case constants.TypeClientHello:
 		// RFC 7685, Section 3
-		return true
+		return extension.Present
 	default:
 		return false
 	}
@@ -54,6 +55,7 @@ func (extension *Padding) Unmarshal(messageType uint8, extData cryptobyte.String
 	case constants.TypeClientHello:
 		// RFC 7685, Section 3
 		n := len(extData)
+		extension.Present = true
 		extension.Length = uint16(n)
 		return extData.Skip(n), nil
 	default:
@@ -63,6 +65,7 @@ func (extension *Padding) Unmarshal(messageType uint8, extData cryptobyte.String
 
 func (extension *Padding) Clone() Extension {
 	return &Padding{
-		Length: extension.Length,
+		Present: extension.Present,
+		Length:  extension.Length,
 	}
 }

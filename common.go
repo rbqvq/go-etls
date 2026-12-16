@@ -1059,14 +1059,15 @@ type Config struct {
 	// See https://tools.ietf.org/html/rfc8446#section-2.3.
 	MaxEarlyData uint32
 
-	// If ClientHelloPadding is not nil, the it will update the padding
-	// extension length in the ClientHello message.
+	// If ClientHelloPadding is not nil, it will update the Padding extension
+	// in the ClientHello message.
 	//
-	// If ok is true, the return value is the padding extension length to add.
-	// If ok is false, padding extension will be removed.
+	// If ok is true, the return value is the Padding extension length to set.
+	// If ok is false, the Padding extension will be marked absent and omitted
+	// when the ClientHello is encoded.
 	//
 	// It only works on the client.
-	ClientHelloPadding func(pq PaddingRequest) (paddingLength uint16, ok bool)
+	ClientHelloPadding func(pq PaddingRequest) (length uint16, ok bool)
 
 	// If ShuffleExtensions is true, the extensions will be shuffled to avoid
 	// fingerprinting.
@@ -1992,12 +1993,12 @@ func (c *Config) updateClientHelloPadding(m *clientHelloMsg, helloRetryRequest b
 	}
 
 	length, ok := c.ClientHelloPadding(PaddingRequest{
-		UnpaddedLength:    m.getUnpaddedLength(false),
+		UnpaddedLength:    m.getLength(false, true),
 		InnerHello:        m.isInnerHello(),
 		HelloRetryRequest: helloRetryRequest,
 		QUIC:              m.quicTransportParameters != nil,
 	})
-	m.updatePaddingExtension(length, ok)
+	m.updatePaddingExtension(ok, length)
 }
 
 func (config *Config) setupClientHello(outer, inner *clientHelloMsg, helloRetryRequest bool) error {

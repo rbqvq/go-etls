@@ -19,7 +19,16 @@ type UselessRecordCount struct {
 
 // A Behavior structure is used to configure a TLS client or server behavior.
 type Behavior struct {
-	// Transport is a function that is called to control the transport behavior of the TLS connection.
+	// Transport is called to control the transport layer behavior of the TLS
+	// connection.
+	//
+	// It is called twice: once when the connection is attached (in tls.Client,
+	// tls.Server, or tls.EarlyClient), and once after the handshake.
+	// Use ConnectionState.HandshakeComplete to distinguish the two calls.
+	//
+	// If the server accepts early data from the client, the second call happens
+	// when the server handshake completes, with HandshakeComplete set to false.
+	// Use ConnectionState.EarlyDataAccepted to detect it.
 	Transport func(conn net.Conn, state ConnectionState)
 
 	// MaxUselessRecords is used to control the maximum of useless records received.

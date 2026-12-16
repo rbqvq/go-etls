@@ -17,39 +17,66 @@ import (
 	"gitlab.com/go-extension/tls/internal/byteorder"
 )
 
+// ECHConfig configures Encrypted Client Hello (ECH).
 type ECHConfig struct {
-	// If disabled is true, ECH will be disabled.
+	// Disabled disables ECH, including GREASE ECH.
 	Disabled bool
 
-	// Dummy are the parameters used by the client when it
-	// offers the dummy ECH extension.
+	// Dummy configures GREASE ECH, which is offered when no real ECH config
+	// is available.
+	//
+	// If nil, the default Go behavior is used.
+	//
+	// If non-nil, GREASE ECH is offered according to this configuration.
 	Dummy *ECHDummyConfig
 
 	// Preferences specifies the preferred HPKE AEADs for ECH cipher suite
 	// selection.
 	//
-	// When multiple compatible cipher suites are available, AEADs are preferred
-	// in the order listed here. Any remaining compatible cipher suites are then
-	// considered in their configured order.
+	// When multiple compatible cipher suites are available, AEADs are
+	// preferred in the order listed here. Any remaining compatible cipher
+	// suites are then considered in their configured order.
 	//
 	// If Preferences is nil, a hardware-aware default preference is used
 	// (AES-GCM on systems with AES hardware acceleration, otherwise
 	// ChaCha20-Poly1305). If Preferences is empty, no AEAD preference is
 	// applied and compatible cipher suites are selected in their configured
-	// order.
+	// order; the first compatible cipher suite is picked.
 	Preferences []hpke.AEAD
 
-	// KeepCipherSuites controls whether to keep non-TLS 1.3 cipher suites
-	// in ClientHelloInner.
+	// KeepCipherSuites controls whether to keep non-TLS 1.3 cipher suites in
+	// ClientHelloInner.
+	//
+	// If false, non-TLS 1.3 cipher suites are removed from ClientHelloInner.
+	// TLS 1.3 cipher suites and GREASE values are always kept.
 	KeepCipherSuites bool
 
-	// InnerExtensions defines extensions to ClientHelloInner.
+	// InnerExtensions is the list of extensions sent in ClientHelloInner.
+	//
+	// If nil, the default set of inner extensions is used.
 	InnerExtensions []Extension
 
-	// OuterExtensions defines extensions to ClientHelloOuter.
+	// OuterExtensions is the list of extensions sent in ClientHelloOuter.
+	//
+	// If nil, the default set of outer extensions is used.
 	OuterExtensions []Extension
 
-	// CompressedExtensions defines extensions for extract from outer.
+	// CompressedExtensions is the list of extension types whose payloads
+	// are not duplicated in ClientHelloInner.
+	//
+	// A compressed extension's full content is carried in ClientHelloOuter,
+	// and ClientHelloInner references it via the ech_outer_extensions
+	// extension.
+	//
+	// Each extension in this list is matched against OuterExtensions by type
+	// (not by ID, since GREASE IDs are randomized). Extensions not present
+	// in OuterExtensions are not compressed.
+	//
+	// EncryptedClientHello, ECHOuter, and PreSharedKey must not appear in
+	// this list, as required by RFC 9849. Padding must not appear in this
+	// list either, as an additional restriction of this implementation.
+	//
+	// If nil, the default set of compressed extensions is used.
 	CompressedExtensions []Extension
 }
 

@@ -20,14 +20,44 @@ type ECHCipher struct {
 	AEAD hpke.AEAD
 }
 
-// ECHDummyConfig represents an ECH dummy configuration.
+// ECHDummyConfig is a GREASE ECH configuration.
 type ECHDummyConfig struct {
-	Disabled      bool
-	ConfigIds     []uint8
-	CipherSuites  []ECHCipher
-	InnerLen      func(encodedLen uint16, serverName string) uint16
+	// Disabled disables GREASE ECH.
+	Disabled bool
+
+	// ConfigIds is the candidate list of ECH config IDs to pick from.
+	//
+	// If empty, a random ID in [0, 255] is used.
+	ConfigIds []uint8
+
+	// CipherSuites is the candidate list of HPKE cipher suites to pick from.
+	//
+	// If empty, default value is used.
+	CipherSuites []ECHCipher
+
+	// InnerLen overrides the default dynamic padding calculation if not nil.
+	//
+	// It receives the encoded length of the inner ClientHello and the server
+	// name, and returns the inner length to use, excluding the AEAD tag.
+	//
+	// The AEAD tag length is added on top automatically.
+	InnerLen func(encodedLen uint16, serverName string) uint16
+
+	// MaxNameLength is the maximum server name length used by the default dynamic
+	// padding calculation.
+	//
+	// If not zero, the inner ClientHello is padded so that the server name is
+	// extended to MaxNameLength and the resulting length is aligned with
+	// N = 31 - ((L - 1) % 32), as recommended by RFC 9849.
 	MaxNameLength uint8
-	InnerLens     []uint16
+
+	// InnerLens is the candidate list of inner lengths to pick if not using dynamic
+	// padding.
+	//
+	// If empty, the default value is used.
+	//
+	// The AEAD tag length is added on top automatically.
+	InnerLens []uint16
 }
 
 func (config *ECHDummyConfig) Clone() *ECHDummyConfig {
@@ -118,7 +148,7 @@ func makeClientHelloExtensions(hello *clientHelloMsg, exts []Extension) error {
 }
 
 func calculateInnerClientHello(inner *clientHelloMsg, maxNameLength int) int {
-	encodedLen := inner.getUnpaddedLength(true) - 4
+	encodedLen := inner.getLength(true, false) - 4
 
 	var paddingLen int
 	if inner.serverName != "" {
@@ -167,11 +197,12 @@ func (c *Config) setupDummyECH(outer *clientHelloMsg) error {
 	setupECH(inner, echConfig)
 	makeClientHelloExtensions(inner, c.echInnerExtensions())
 	c.setupClientHelloExtensions(outer, inner)
+	c.updateClientHelloPadding(inner, false)
 
 	var length int
 	switch {
 	case dummyConfig.InnerLen != nil:
-		length = int(dummyConfig.InnerLen(uint16(inner.getUnpaddedLength(true)-4), c.ServerName))
+		length = int(dummyConfig.InnerLen(uint16(inner.getLength(true, false)-4), c.ServerName))
 	default:
 		length = calculateInnerClientHello(inner, int(dummyConfig.MaxNameLength))
 	}

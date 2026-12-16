@@ -164,7 +164,7 @@ func (m *clientHelloMsg) echOuterExtensions(compressed []Extension) []uint16 {
 	return echOuterExts
 }
 
-func (m *clientHelloMsg) getUnpaddedLength(isInnerHello bool) int {
+func (m *clientHelloMsg) getLength(isInnerHello bool, isUnpadded bool) int {
 	var length int
 	length += 1 // Type
 	length += 3 // Length
@@ -439,8 +439,10 @@ func (m *clientHelloMsg) getUnpaddedLength(isInnerHello bool) int {
 				extLength += 1 // binder length
 				extLength += len(binder)
 			}
-		case *extensions.Padding:
 		default:
+			if isUnpadded && isExtension[*extensions.Padding](m.exts[i]) {
+				continue
+			}
 			if !m.exts[i].Use(typeClientHello, isInnerHello) {
 				continue
 			}
@@ -457,26 +459,26 @@ func (m *clientHelloMsg) getUnpaddedLength(isInnerHello bool) int {
 	return length
 }
 
-func (m *clientHelloMsg) updatePaddingExtension(length uint16, ok bool) {
-	if !ok {
-		m.exts = slices.DeleteFunc(m.exts, isExtension[*extensions.Padding])
-		return
-	}
-
-	var seenPadding bool
+func (m *clientHelloMsg) updatePaddingExtension(present bool, length uint16) {
+	count := 0
 	for i := range m.exts {
 		extension, ok := m.exts[i].(*extensions.Padding)
 		if !ok {
 			continue
 		}
+		count++
 
-		if seenPadding {
+		if count > 1 {
 			m.exts[i] = nil
 			continue
 		}
 
-		seenPadding = true
+		extension.Present = present
 		extension.Length = length
+	}
+
+	if count < 2 {
+		return
 	}
 
 	m.exts = slices.DeleteFunc(m.exts, func(extension Extension) bool {
