@@ -916,20 +916,21 @@ func (hs *clientHandshakeState) doFullHandshake() error {
 	if ok {
 		certRequested = true
 
-		cri := certificateRequestInfoFromMsg(hs.ctx, c.vers, certReq)
-		if chainToSend, err = c.getClientCertificate(cri); err != nil {
-			c.sendAlert(alertInternalError)
-			return err
+		if hs.echContext == nil {
+			cri := certificateRequestInfoFromMsg(hs.ctx, c.vers, certReq)
+			chainToSend, err = c.getClientCertificate(cri)
+			if err != nil {
+				c.sendAlert(alertInternalError)
+				return err
+			}
+		} else {
+			chainToSend = new(Certificate)
 		}
 
 		msg, err = c.readHandshake(&hs.finishedHash)
 		if err != nil {
 			return err
 		}
-	}
-
-	if chainToSend != nil {
-		hs.c.localCertificate = chainToSend.Certificate
 	}
 
 	shd, ok := msg.(*serverHelloDoneMsg)
@@ -947,6 +948,7 @@ func (hs *clientHandshakeState) doFullHandshake() error {
 		if _, err := hs.c.writeHandshakeRecord(certMsg, &hs.finishedHash); err != nil {
 			return err
 		}
+		hs.c.localCertificate = chainToSend.Certificate
 	}
 
 	preMasterSecret, ckx, err := keyAgreement.generateClientKeyExchange(c.config, hs.hello, c.peerCertificates[0])
@@ -1091,6 +1093,11 @@ func (hs *clientHandshakeState) processServerHello() (bool, error) {
 	}
 
 	if c.handshakes == 0 && hs.serverHello.secureRenegotiationSupported {
+		if !hs.hello.secureRenegotiationSupported {
+			c.sendAlert(alertUnsupportedExtension)
+			return false, errors.New("tls: server sent unexpected renegotiation extension")
+		}
+
 		c.secureRenegotiation = true
 		if len(hs.serverHello.secureRenegotiation) != 0 {
 			c.sendAlert(alertHandshakeFailure)
@@ -1111,13 +1118,38 @@ func (hs *clientHandshakeState) processServerHello() (bool, error) {
 	if hs.serverHello.limitSupported {
 		if !hs.hello.limitSupported {
 			c.sendAlert(alertIllegalParameter)
-			return false, errors.New("tls: server sent unexpected record-size-limit")
+			return false, errors.New("tls: server sent unexpected record_size_limit")
 		}
 
 		if hs.serverHello.recordSizeLimit < 64 || hs.serverHello.recordSizeLimit > maxPlaintext {
 			c.sendAlert(alertIllegalParameter)
-			return false, errors.New("tls: server sent an invalid record size limit")
+			return false, errors.New("tls: server sent an invalid record_size_limit")
 		}
+	}
+
+	if !hs.hello.ticketSupported && hs.serverHello.ticketSupported {
+		c.sendAlert(alertUnsupportedExtension)
+		return false, errors.New("tls: server sent unrequested session ticket")
+	}
+
+	if !hs.hello.ocspStapling && hs.serverHello.ocspStapling {
+		c.sendAlert(alertUnsupportedExtension)
+		return false, errors.New("tls: server sent unexpected status_request")
+	}
+
+	if !hs.hello.scts && hs.serverHello.scts != nil {
+		c.sendAlert(alertUnsupportedExtension)
+		return false, errors.New("tls: server sent unexpected sct extension")
+	}
+
+	if !hs.hello.extendedMasterSecret && hs.serverHello.extendedMasterSecret {
+		c.sendAlert(alertUnsupportedExtension)
+		return false, errors.New("tls: server sent unexpected extended_master_secret")
+	}
+
+	if !hs.hello.encryptThenMAC && hs.serverHello.encryptThenMAC {
+		c.sendAlert(alertUnsupportedExtension)
+		return false, errors.New("tls: server sent unexpected encrypt_then_mac")
 	}
 
 	if err := checkALPN(hs.hello.alpnProtocols, hs.serverHello.alpnProtocol, false); err != nil {
@@ -1127,11 +1159,6 @@ func (hs *clientHandshakeState) processServerHello() (bool, error) {
 	c.clientProtocol = hs.serverHello.alpnProtocol
 
 	c.scts = hs.serverHello.scts
-
-	if !hs.hello.encryptThenMAC && hs.serverHello.encryptThenMAC {
-		c.sendAlert(alertIllegalParameter)
-		return false, errors.New("tls: server sent unexpected encrypt_then_mac")
-	}
 
 	if c.handshakes > 0 && c.in.etm && !hs.serverHello.encryptThenMAC {
 		c.sendAlert(alertHandshakeFailure)
@@ -1237,11 +1264,6 @@ func (hs *clientHandshakeState) readSessionTicket() error {
 		return nil
 	}
 	c := hs.c
-
-	if !hs.hello.ticketSupported {
-		c.sendAlert(alertIllegalParameter)
-		return errors.New("tls: server sent unrequested session ticket")
-	}
 
 	msg, err := c.readHandshake(&hs.finishedHash)
 	if err != nil {

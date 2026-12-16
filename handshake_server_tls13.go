@@ -1443,6 +1443,16 @@ func (hs *serverHandshakeStateTLS13) readClientCertificate() error {
 		return unexpectedMessageError(certMsg, msg)
 	}
 
+	if !hs.certReq.ocspStapling && certMsg.certificate.OCSPStaple != nil {
+		c.sendAlert(alertUnsupportedExtension)
+		return errors.New("tls: client sent an unexpected OCSP stapling extension")
+	}
+
+	if !hs.certReq.scts && certMsg.certificate.SignedCertificateTimestamps != nil {
+		c.sendAlert(alertUnsupportedExtension)
+		return errors.New("tls: client sent an unexpected SCT extension")
+	}
+
 	if err := c.dispatchExtensions(typeCertificate, hs.extensions, certMsg.exts); err != nil {
 		return err
 	}

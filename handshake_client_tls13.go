@@ -205,13 +205,17 @@ func (hs *clientHandshakeStateTLS13) checkServerHelloOrHRR() error {
 		return errors.New("tls: server sent an incorrect legacy version")
 	}
 
-	if hs.serverHello.ocspStapling ||
+	if hs.serverHello.serverNameAck ||
+		hs.serverHello.ocspStapling ||
 		hs.serverHello.ticketSupported ||
 		hs.serverHello.extendedMasterSecret ||
 		hs.serverHello.secureRenegotiationSupported ||
+		hs.serverHello.encryptThenMAC ||
+		hs.serverHello.limitSupported ||
 		len(hs.serverHello.secureRenegotiation) != 0 ||
 		len(hs.serverHello.alpnProtocol) != 0 ||
-		len(hs.serverHello.scts) != 0 {
+		len(hs.serverHello.scts) != 0 ||
+		len(hs.serverHello.supportedPoints) != 0 {
 		c.sendAlert(alertUnsupportedExtension)
 		return errors.New("tls: server sent a ServerHello extension forbidden in TLS 1.3")
 	}
@@ -535,11 +539,6 @@ func (hs *clientHandshakeStateTLS13) processServerHello() error {
 		return errors.New("tls: server sent encrypted_client_hello extension in ServerHello")
 	}
 
-	if hs.serverHello.serverNameAck {
-		c.sendAlert(alertUnsupportedExtension)
-		return errors.New("tls: unexpected server_name extension in server hello")
-	}
-
 	if hs.serverHello.selectedGroup != 0 {
 		c.sendAlert(alertDecodeError)
 		return errors.New("tls: malformed key_share extension")
@@ -695,12 +694,12 @@ func (hs *clientHandshakeStateTLS13) readServerParameters() error {
 	if encryptedExtensions.limitSupported {
 		if !hs.hello.limitSupported {
 			c.sendAlert(alertIllegalParameter)
-			return errors.New("tls: server sent unexpected record-size-limit")
+			return errors.New("tls: server sent unexpected record_size_limit")
 		}
 
 		if encryptedExtensions.recordSizeLimit < 64 || encryptedExtensions.recordSizeLimit > maxPlaintextTLS13 {
 			c.sendAlert(alertIllegalParameter)
-			return errors.New("tls: server sent an invalid record size limit")
+			return errors.New("tls: server sent an invalid record_size_limit")
 		}
 
 		hs.maxRecvLimit = hs.hello.recordSizeLimit
@@ -921,6 +920,16 @@ func (hs *clientHandshakeStateTLS13) readServerCertificate() error {
 	if len(certMsg.certificate.Certificate) == 0 {
 		c.sendAlert(alertDecodeError)
 		return errors.New("tls: received empty certificates message")
+	}
+
+	if !hs.hello.ocspStapling && certMsg.certificate.OCSPStaple != nil {
+		c.sendAlert(alertUnsupportedExtension)
+		return errors.New("tls: server sent unexpected OCSP staple")
+	}
+
+	if !hs.hello.scts && certMsg.certificate.SignedCertificateTimestamps != nil {
+		c.sendAlert(alertUnsupportedExtension)
+		return errors.New("tls: server sent unexpected SCTs")
 	}
 
 	if err := c.dispatchExtensions(typeCertificate, hs.extensions, certMsg.exts); err != nil {
