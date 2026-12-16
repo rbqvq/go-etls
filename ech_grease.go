@@ -25,6 +25,7 @@ type ECHDummyConfig struct {
 	Disabled      bool
 	ConfigIds     []uint8
 	CipherSuites  []ECHCipher
+	InnerLen      func(encodedLen uint16, serverName string) uint16
 	MaxNameLength uint8
 	InnerLens     []uint16
 }
@@ -38,6 +39,7 @@ func (config *ECHDummyConfig) Clone() *ECHDummyConfig {
 		Disabled:      config.Disabled,
 		ConfigIds:     slices.Clone(config.ConfigIds),
 		CipherSuites:  slices.Clone(config.CipherSuites),
+		InnerLen:      config.InnerLen,
 		MaxNameLength: config.MaxNameLength,
 		InnerLens:     slices.Clone(config.InnerLens),
 	}
@@ -71,7 +73,7 @@ func generateAndUpdateOuterECHExtension(rand io.Reader, outer *clientHelloMsg, d
 	if dummyConfig.Disabled {
 		return nil
 	}
-	if dummyConfig.MaxNameLength != 0 {
+	if dummyConfig.InnerLen != nil || dummyConfig.MaxNameLength != 0 {
 		return nil
 	}
 
@@ -166,7 +168,13 @@ func (c *Config) setupDummyECH(outer *clientHelloMsg) error {
 	makeClientHelloExtensions(inner, c.echInnerExtensions())
 	c.setupClientHelloExtensions(outer, inner)
 
-	length := calculateInnerClientHello(inner, int(dummyConfig.MaxNameLength))
+	var length int
+	switch {
+	case dummyConfig.InnerLen != nil:
+		length = int(dummyConfig.InnerLen(uint16(inner.getUnpaddedLength(true)-4), c.ServerName))
+	default:
+		length = calculateInnerClientHello(inner, int(dummyConfig.MaxNameLength))
+	}
 	length += overhead
 
 	payload := make([]byte, length)
