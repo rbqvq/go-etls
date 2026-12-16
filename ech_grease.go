@@ -86,8 +86,8 @@ func generateAndUpdateOuterECHExtension(rand io.Reader, outer *clientHelloMsg, d
 	dummyPublicKey := dummyKey.PublicKey().Bytes()
 
 	var overhead uint16
-	switch suite.AEAD {
-	case hpke.AES128GCM(), hpke.AES256GCM(), hpke.ChaCha20Poly1305():
+	switch suite.AEAD.ID() {
+	case hpke.AES128GCM().ID(), hpke.AES256GCM().ID(), hpke.ChaCha20Poly1305().ID():
 		overhead = 16
 	default:
 		return fmt.Errorf("tls: grease ech: invalid aead %#x", suite.AEAD.ID())
@@ -145,8 +145,8 @@ func (c *Config) setupDummyECH(outer *clientHelloMsg) error {
 	dummyPublicKey := dummyKey.PublicKey().Bytes()
 
 	var overhead int
-	switch suite.AEAD {
-	case hpke.AES128GCM(), hpke.AES256GCM(), hpke.ChaCha20Poly1305():
+	switch suite.AEAD.ID() {
+	case hpke.AES128GCM().ID(), hpke.AES256GCM().ID(), hpke.ChaCha20Poly1305().ID():
 		overhead = 16
 	default:
 		return fmt.Errorf("tls: grease ech: invalid aead %#x", suite.AEAD.ID())
