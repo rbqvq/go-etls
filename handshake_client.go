@@ -1625,7 +1625,10 @@ func (c *Conn) clientSessionCacheKey() string {
 // See RFC 6066, Section 3.
 func hostnameInSNI(name string) string {
 	host := name
-	if len(host) > 0 && host[0] == '[' && host[len(host)-1] == ']' {
+	if len(host) == 0 {
+		return ""
+	}
+	if host[0] == '[' && host[len(host)-1] == ']' {
 		host = host[1 : len(host)-1]
 	}
 	if i := strings.LastIndex(host, "%"); i > 0 {
@@ -1634,7 +1637,7 @@ func hostnameInSNI(name string) string {
 	if net.ParseIP(host) != nil {
 		return ""
 	}
-	for len(name) > 0 && name[len(name)-1] == '.' {
+	for name[len(name)-1] == '.' {
 		name = name[:len(name)-1]
 	}
 	return name
