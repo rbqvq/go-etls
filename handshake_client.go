@@ -101,7 +101,7 @@ func (c *Conn) makeClientHello() (*clientHelloMsg, []*keySharePrivateKeys, *echC
 		return nil, nil, nil, errors.New("tls: no supported versions satisfy MinVersion and MaxVersion")
 	}
 
-	slices.SortFunc(versions, func(a, b uint16) int { return cmp.Compare(b, a) })
+	slices.SortStableFunc(versions, func(a, b uint16) int { return cmp.Compare(b, a) })
 	maxVersion := versions[0]
 	minVersion := versions[len(versions)-1]
 

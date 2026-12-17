@@ -6,6 +6,7 @@ package tls
 
 import (
 	"bytes"
+	"cmp"
 	"container/list"
 	"context"
 	"crypto"
@@ -1554,8 +1555,7 @@ func (c *Config) maxSupportedVersion(isClient bool, isQUIC bool) uint16 {
 	if len(supportedVersions) == 0 {
 		return 0
 	}
-	slices.SortFunc(supportedVersions, func(a, b uint16) int { return int(b) - int(a) })
-	return supportedVersions[0]
+	return slices.Max(supportedVersions)
 }
 
 // supportedVersionsFromMax returns a list of supported versions derived from a
@@ -1689,12 +1689,11 @@ func (c *Config) delegatedCredentialPreferences() []SignatureScheme {
 // mutualVersion returns the protocol version to use given the advertised
 // versions of the peer. The highest supported version is preferred.
 func (c *Config) mutualVersion(isQUIC bool, peerVersions []uint16) (uint16, bool) {
-	supportedVersions := c.supportedVersions(false, isQUIC)
-	for _, v := range supportedVersions {
-		if isGREASE(v) {
-			continue
-		}
+	supportedVersions := c.supportedVersions(roleServer, isQUIC)
+	supportedVersions = slices.DeleteFunc(supportedVersions, isGREASE)
+	slices.SortStableFunc(supportedVersions, func(a, b uint16) int { return cmp.Compare(b, a) })
 
+	for _, v := range supportedVersions {
 		if slices.Contains(peerVersions, v) {
 			return v, true
 		}
