@@ -87,6 +87,8 @@ type Conn struct {
 	// channel-binding value.
 	clientFinishedIsFirst bool
 
+	// closeNotifyLock protects SetWriteDeadline and closeNotify.
+	closeNotifyLock sync.Mutex
 	// closeNotifyErr is any error from sending the alertCloseNotify record.
 	closeNotifyErr error
 	// closeNotifySent is true if the Conn attempted to send an
@@ -164,7 +166,10 @@ func (c *Conn) RemoteAddr() net.Addr {
 // A zero value for t means [Conn.Read] and [Conn.Write] will not time out.
 // After a Write has timed out, the TLS state is corrupt and all future writes will return the same error.
 func (c *Conn) SetDeadline(t time.Time) error {
-	return c.conn.SetDeadline(t)
+	if err := c.SetReadDeadline(t); err != nil {
+		return err
+	}
+	return c.SetWriteDeadline(t)
 }
 
 // SetReadDeadline sets the read deadline on the underlying connection.
@@ -177,6 +182,19 @@ func (c *Conn) SetReadDeadline(t time.Time) error {
 // A zero value for t means [Conn.Write] will not time out.
 // After a [Conn.Write] has timed out, the TLS state is corrupt and all future writes will return the same error.
 func (c *Conn) SetWriteDeadline(t time.Time) error {
+	// fast path for closed connection to avoid locking.
+	if c.isClosed.Load() {
+		return net.ErrClosed
+	}
+
+	c.closeNotifyLock.Lock()
+	defer c.closeNotifyLock.Unlock()
+
+	// Don't override the write deadline if the connection has been closed with a close_notify alert.
+	if c.closeNotifySent {
+		return errShutdown
+	}
+
 	return c.conn.SetWriteDeadline(t)
 }
 
@@ -1848,17 +1866,22 @@ func (c *Conn) CloseWrite() error {
 }
 
 func (c *Conn) closeNotify() error {
-	if !c.closeNotifySent {
-		if behavior := c.config.behavior(); !behavior.Alert.DisableCloseNotify {
-			// Set a Write Deadline to prevent possibly blocking forever.
-			c.SetWriteDeadline(time.Now().Add(time.Second * 5))
-			c.closeNotifyErr = c.sendAlertLocked(alertCloseNotify)
-		}
-
-		c.closeNotifySent = true
-		// Any subsequent writes will fail.
-		c.SetWriteDeadline(time.Now())
+	if c.closeNotifySent {
+		return c.closeNotifyErr
 	}
+
+	c.closeNotifyLock.Lock()
+	defer c.closeNotifyLock.Unlock()
+
+	if behavior := c.config.behavior(); !behavior.Alert.DisableCloseNotify {
+		// Set a Write Deadline to prevent possibly blocking forever.
+		c.conn.SetWriteDeadline(time.Now().Add(time.Second * 5))
+		c.closeNotifyErr = c.sendAlertLocked(alertCloseNotify)
+	}
+
+	c.closeNotifySent = true
+	// Any subsequent writes will fail.
+	c.conn.SetWriteDeadline(time.Now())
 	return c.closeNotifyErr
 }
 
