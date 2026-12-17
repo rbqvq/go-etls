@@ -119,6 +119,9 @@ func (c *Conn) makeClientHello() (*clientHelloMsg, []*keySharePrivateKeys, *echC
 		alpnProtocols:                config.NextProtos,
 		supportedVersions:            supportedVersions,
 	}
+	if c.secureRenegotiation {
+		hello.secureRenegotiation = c.clientFinished[:]
+	}
 
 	if config.MaxRecordSize != 0 {
 		if config.MaxRecordSize < 64 {
@@ -132,10 +135,6 @@ func (c *Conn) makeClientHello() (*clientHelloMsg, []*keySharePrivateKeys, *echC
 
 		hello.limitSupported = true
 		hello.recordSizeLimit = min(maxPlaintext, config.MaxRecordSize)
-	}
-
-	if c.handshakes > 0 {
-		hello.secureRenegotiation = c.clientFinished[:]
 	}
 
 	var preferenceOrder []uint16
@@ -1092,20 +1091,39 @@ func (hs *clientHandshakeState) processServerHello() (bool, error) {
 		return false, errors.New("tls: server offered only incompatible point formats")
 	}
 
-	if c.handshakes == 0 && hs.serverHello.secureRenegotiationSupported {
-		if !hs.hello.secureRenegotiationSupported {
-			c.sendAlert(alertUnsupportedExtension)
-			return false, errors.New("tls: server sent unexpected renegotiation extension")
+	if c.in.etm && !hs.serverHello.encryptThenMAC {
+		c.sendAlert(alertHandshakeFailure)
+		return false, errors.New("tls: server want to disable encrypt_then_mac in renegotiation")
+	}
+
+	switch {
+	case c.handshakes == 0:
+		// If server does not support secure renegotiation.
+		if !hs.serverHello.secureRenegotiationSupported {
+			break
 		}
 
-		c.secureRenegotiation = true
+		// The server sent an unsolicited renegotiation_info extension.
+		if !hs.hello.secureRenegotiationSupported {
+			c.sendAlert(alertUnsupportedExtension)
+			return false, errors.New("tls: server sent unsolicited renegotiation extension")
+		}
+
+		// If server offered malformed secure renegotiation extension.
 		if len(hs.serverHello.secureRenegotiation) != 0 {
 			c.sendAlert(alertHandshakeFailure)
 			return false, errors.New("tls: initial handshake had non-empty renegotiation extension")
 		}
-	}
 
-	if c.handshakes > 0 && c.secureRenegotiation {
+		c.secureRenegotiation = true
+	case c.secureRenegotiation:
+		// If server downgraded to legacy renegotiation after initial handshake.
+		if !hs.serverHello.secureRenegotiationSupported {
+			c.sendAlert(alertIllegalParameter)
+			return false, errors.New("tls: server downgraded to legacy renegotiation after initial handshake")
+		}
+
+		// If server offered malformed or incorrect secure renegotiation contents.
 		var expectedSecureRenegotiation [24]byte
 		copy(expectedSecureRenegotiation[:], c.clientFinished[:])
 		copy(expectedSecureRenegotiation[12:], c.serverFinished[:])
@@ -1113,6 +1131,21 @@ func (hs *clientHandshakeState) processServerHello() (bool, error) {
 			c.sendAlert(alertHandshakeFailure)
 			return false, errors.New("tls: incorrect renegotiation extension contents")
 		}
+	default:
+		// If we using legacy renegotiation and server don't upgraded.
+		if !hs.serverHello.secureRenegotiationSupported {
+			break
+		}
+
+		// If server want upgrade to secure renegotiation but client don't offer it.
+		if !hs.hello.secureRenegotiationSupported {
+			c.sendAlert(alertUnsupportedExtension)
+			return false, errors.New("tls: server sent unsolicited renegotiation extension")
+		}
+
+		// If server want upgrade to secure renegotiation after initial handshake.
+		c.sendAlert(alertIllegalParameter)
+		return false, errors.New("tls: server upgraded to secure renegotiation after initial handshake")
 	}
 
 	if hs.serverHello.limitSupported {
@@ -1159,11 +1192,6 @@ func (hs *clientHandshakeState) processServerHello() (bool, error) {
 	c.clientProtocol = hs.serverHello.alpnProtocol
 
 	c.scts = hs.serverHello.scts
-
-	if c.handshakes > 0 && c.in.etm && !hs.serverHello.encryptThenMAC {
-		c.sendAlert(alertHandshakeFailure)
-		return false, errors.New("tls: server want to disable encrypt_then_mac in renegotiation")
-	}
 
 	if err := c.dispatchExtensions(typeServerHello, hs.extensions, hs.serverHello.exts); err != nil {
 		return false, err
