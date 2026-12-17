@@ -191,12 +191,10 @@ func (c *Conn) readClientHello(ctx context.Context) (*clientHelloMsg, *echServer
 	}
 	c.ticketKeys = originalConfig.ticketKeys(configForClient)
 
-	clientVersions := clientHello.supportedVersions
-	if len(clientVersions) != 0 {
-		goto mutualVersion
-	}
-
+	var clientVersions []uint16
 	switch {
+	case len(clientHello.supportedVersions) != 0:
+		clientVersions = clientHello.supportedVersions
 	case clientHello.vers >= VersionTLS13:
 		// RFC 8446 4.2.1 indicates when the supported_versions extension is not sent,
 		// compatible servers MUST negotiate TLS 1.2 or earlier if supported, even
@@ -209,7 +207,6 @@ func (c *Conn) readClientHello(ctx context.Context) (*clientHelloMsg, *echServer
 		clientVersions = supportedVersionsFromMax(clientHello.vers)
 	}
 
-mutualVersion:
 	c.vers, ok = c.config.mutualVersion(c.quic != nil, clientVersions)
 	if !ok {
 		c.sendAlert(alertProtocolVersion)
@@ -1192,8 +1189,13 @@ func (c *Conn) checkCertsFromClientResumption(sessionState *SessionState) bool {
 }
 
 func clientHelloInfo(ctx context.Context, c *Conn, clientHello *clientHelloMsg) *ClientHelloInfo {
-	supportedVersions := clientHello.supportedVersions
-	if len(clientHello.supportedVersions) == 0 {
+	var supportedVersions []uint16
+	switch {
+	case len(clientHello.supportedVersions) != 0:
+		supportedVersions = clientHello.supportedVersions
+	case clientHello.vers >= VersionTLS13:
+		supportedVersions = supportedVersionsFromMax(VersionTLS12)
+	default:
 		supportedVersions = supportedVersionsFromMax(clientHello.vers)
 	}
 

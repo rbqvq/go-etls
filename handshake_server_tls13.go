@@ -148,9 +148,9 @@ func (hs *serverHandshakeStateTLS13) processClientHello() error {
 	hs.hello.supportedVersion = c.vers
 	hs.hello.exts = hs.extensions
 
-	if len(hs.clientHello.supportedVersions) == 0 {
+	if hs.clientHello.vers != VersionTLS12 {
 		c.sendAlert(alertIllegalParameter)
-		return errors.New("tls: client used the legacy version field to negotiate TLS 1.3")
+		return errors.New("tls: client sent an invalid legacy_version in TLS 1.3")
 	}
 
 	// Abort if the client is doing a fallback and landing lower than what we

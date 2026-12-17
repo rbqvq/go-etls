@@ -1069,6 +1069,11 @@ func (hs *clientHandshakeState) serverResumedSession() bool {
 func (hs *clientHandshakeState) processServerHello() (bool, error) {
 	c := hs.c
 
+	if hs.serverHello.supportedVersion != 0 {
+		c.sendAlert(alertUnsupportedExtension)
+		return false, errors.New("tls: server sent unexpected supported_versions in TLS 1.0-1.2")
+	}
+
 	if err := hs.pickCipherSuite(); err != nil {
 		return false, err
 	}

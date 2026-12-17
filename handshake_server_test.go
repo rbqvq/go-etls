@@ -1198,6 +1198,7 @@ func TestHandshakeServerGetCertificateExtensions(t *testing.T) {
 			}
 
 			if vers == VersionTLS13 {
+				clientHello.vers = VersionTLS12
 				clientHello.supportedVersions = []uint16{VersionTLS13}
 				expectedExtensions = append(expectedExtensions, extensionSupportedVersions)
 			}
@@ -2068,6 +2069,7 @@ func TestAESCipherReorderingTLS13(t *testing.T) {
 					vers:   VersionTLS13,
 				},
 				clientHello: &clientHelloMsg{
+					vers:               VersionTLS12,
 					cipherSuites:       tc.clientCiphers,
 					supportedVersions:  []uint16{VersionTLS13},
 					compressionMethods: []uint8{compressionNone},
