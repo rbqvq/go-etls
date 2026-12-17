@@ -132,49 +132,68 @@ func keyExchangeForCurveID(id CurveID) (keyExchange, error) {
 	case MLKEM1024:
 		return &mlkemKeyExchange{id, newMLKEMPrivateKey1024, newMLKEMPublicKey1024}, nil
 	case X25519MLKEM768:
-		return &hybridKeyExchange{id,
+		// For X25519MLKEM768, the ML-KEM-768 encapsulation key comes first.
+		// See RFC 10024, Section 4.1.
+		return &hybridKeyExchange{
+			id,
 			&ecdhKeyExchange{X25519, ecdh.X25519()},
 			&mlkemKeyExchange{MLKEM768, newMLKEMPrivateKey768, newMLKEMPublicKey768},
 			false, 32,
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
 		}, nil
 	case SecP256r1MLKEM768:
-		return &hybridKeyExchange{id,
+		// For SecP256r1MLKEM768, the ECDH share comes first.
+		// See RFC 10024, Section 4.1.
+		return &hybridKeyExchange{
+			id,
 			&ecdhKeyExchange{CurveP256, ecdh.P256()},
 			&mlkemKeyExchange{MLKEM768, newMLKEMPrivateKey768, newMLKEMPublicKey768},
 			true, 65,
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
 		}, nil
 	case SecP384r1MLKEM1024:
-		return &hybridKeyExchange{id,
+		// For SecP384r1MLKEM1024, the ECDH share comes first.
+		// See RFC 10024, Section 4.1.
+		return &hybridKeyExchange{
+			id,
 			&ecdhKeyExchange{CurveP384, ecdh.P384()},
 			&mlkemKeyExchange{MLKEM1024, newMLKEMPrivateKey1024, newMLKEMPublicKey1024},
 			true, 97,
 			mlkem.EncapsulationKeySize1024, mlkem.CiphertextSize1024,
 		}, nil
 	case CurveSM2MLKEM768:
-		return &hybridKeyExchange{id,
+		// For CurveSM2MLKEM768, the SM2 share comes first.
+		// See draft-yang-tls-hybrid-sm2-mlkem-03, Section 2.3.1.1.
+		return &hybridKeyExchange{
+			id,
 			&sm2KeyExchange{CurveSM2, sm2ecdh.P256()},
 			&mlkemKeyExchange{MLKEM768, newMLKEMPrivateKey768, newMLKEMPublicKey768},
 			true, 65,
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
 		}, nil
 	case X25519Kyber768Draft00:
-		return &hybridKeyExchange{id,
+		// For X25519Kyber768Draft00, the ECDH share comes first.
+		// See draft-tls-westerbaan-xyber768d00-03, Section 3.
+		return &hybridKeyExchange{
+			id,
 			&ecdhKeyExchange{X25519, ecdh.X25519()},
 			&kyberKeyExchange{MLKEM768, newMLKEMPrivateKey768, newMLKEMPublicKey768},
 			true, 32,
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
 		}, nil
 	case SecP256r1Kyber768Draft00:
-		return &hybridKeyExchange{id,
+		// For SecP256r1Kyber768Draft00, the ECDH share comes first.
+		// See draft-kwiatkowski-tls-ecdhe-kyber-01, Section 3.1.
+		return &hybridKeyExchange{
+			id,
 			&ecdhKeyExchange{CurveP256, ecdh.P256()},
 			&kyberKeyExchange{MLKEM768, newMLKEMPrivateKey768, newMLKEMPublicKey768},
 			true, 65,
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
 		}, nil
 	case SecP384r1Kyber768OQS:
-		return &hybridKeyExchange{id,
+		return &hybridKeyExchange{
+			id,
 			&ecdhKeyExchange{CurveP384, ecdh.P384()},
 			&kyberKeyExchange{MLKEM768, newMLKEMPrivateKey768, newMLKEMPublicKey768},
 			true, 97,

@@ -1027,6 +1027,7 @@ func (c *Conn) readRecordOrCCS(expectChangeCipherSpec bool) error {
 func (c *Conn) retryReadRecord(expectChangeCipherSpec bool) error {
 	return c.retryReadRecordBehavior(expectChangeCipherSpec, c.config.behavior())
 }
+
 func (c *Conn) retryReadRecordBehavior(expectChangeCipherSpec bool, behavior *Behavior) error {
 	c.retryCount++
 
@@ -1621,7 +1622,7 @@ func (c *Conn) handleRenegotiation() error {
 			return c.sendAlert(alertNoRenegotiation)
 		}
 	case RenegotiateFreelyAsClient:
-		if c.handshakes <= 0 {
+		if c.handshakes < 1 {
 			// A non-positive handshake count indicates integer overflow or an
 			// invalid internal state.
 			c.sendAlert(alertNoRenegotiation)
