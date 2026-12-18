@@ -15,9 +15,12 @@ import (
 	"io"
 
 	sm2ecdh "github.com/emmansun/gmsm/ecdh"
-	"gitlab.com/go-extension/ffdh"
+	"gitlab.com/CoiaPrant/lib/crypto/ffdh"
 	"gitlab.com/go-extension/tls/internal/tls13"
 )
+
+// This file contains the functions necessary to compute the TLS 1.3 key
+// schedule. See RFC 8446, Section 7.
 
 // nextTrafficSecret generates the next traffic secret, given the current one,
 // according to RFC 8446, Section 7.2.
