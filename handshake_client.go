@@ -1083,16 +1083,17 @@ func (hs *clientHandshakeState) processServerHello() (bool, error) {
 		return false, errors.New("tls: server selected unsupported compression format")
 	}
 
-	supportsPointFormat := false
-	offeredNonCompressedFormat := false
-	for _, format := range hs.serverHello.supportedPoints {
-		if format == pointFormatUncompressed {
-			supportsPointFormat = true
-			break
-		}
-		offeredNonCompressedFormat = true
-	}
-	if !supportsPointFormat && offeredNonCompressedFormat {
+	switch {
+	case len(hs.serverHello.supportedPoints) == 0:
+		// If the server did not send the supported_points extension and using ECDHE, then it supported uncompressed points.
+	case len(hs.hello.supportedPoints) == 0:
+		c.sendAlert(alertUnsupportedExtension)
+		return false, errors.New("tls: server sent unsolicited supported_points extension")
+	case hs.suite.flags&suiteECDHE == 0:
+		c.sendAlert(alertHandshakeFailure)
+		return false, errors.New("tls: server offered supported_points extension but selected a non-ECDHE cipher suite")
+	case !slices.Contains(hs.serverHello.supportedPoints, pointFormatUncompressed):
+		c.sendAlert(alertHandshakeFailure)
 		return false, errors.New("tls: server offered only incompatible point formats")
 	}
 
