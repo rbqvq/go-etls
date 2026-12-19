@@ -85,8 +85,11 @@ func _() {
 	_ = x[FFDHE4096-258]
 	_ = x[FFDHE6144-259]
 	_ = x[FFDHE8192-260]
+	_ = x[MLKEM512-512]
 	_ = x[MLKEM768-513]
 	_ = x[MLKEM1024-514]
+	_ = x[SecP256r1MLKEM512-4585]
+	_ = x[MLKEM512X25519-4586]
 	_ = x[X25519MLKEM768-4588]
 	_ = x[SecP256r1MLKEM768-4587]
 	_ = x[SecP384r1MLKEM1024-4589]
@@ -101,17 +104,17 @@ const (
 	_CurveID_name_1 = "X25519"
 	_CurveID_name_2 = "CurveSM2"
 	_CurveID_name_3 = "FFDHE2048FFDHE3072FFDHE4096FFDHE6144FFDHE8192"
-	_CurveID_name_4 = "MLKEM768MLKEM1024"
-	_CurveID_name_5 = "SecP256r1MLKEM768X25519MLKEM768SecP384r1MLKEM1024CurveSM2MLKEM768"
-	_CurveID_name_6 = "SecP384r1Kyber768OQS"
+	_CurveID_name_4 = "MLKEM512MLKEM768MLKEM1024"
+	_CurveID_name_5 = "SecP256r1MLKEM512MLKEM512X25519SecP256r1MLKEM768X25519MLKEM768SecP384r1MLKEM1024CurveSM2MLKEM768"
+	_CurveID_name_6 = "not IANA assigned, used for early Microsoft Edge and liboqs"
 	_CurveID_name_7 = "X25519Kyber768Draft00SecP256r1Kyber768Draft00"
 )
 
 var (
 	_CurveID_index_0 = [...]uint8{0, 9, 18, 27}
 	_CurveID_index_3 = [...]uint8{0, 9, 18, 27, 36, 45}
-	_CurveID_index_4 = [...]uint8{0, 8, 17}
-	_CurveID_index_5 = [...]uint8{0, 17, 31, 49, 65}
+	_CurveID_index_4 = [...]uint8{0, 8, 16, 25}
+	_CurveID_index_5 = [...]uint8{0, 17, 31, 48, 62, 80, 96}
 	_CurveID_index_7 = [...]uint8{0, 21, 45}
 )
 
@@ -127,11 +130,11 @@ func (i CurveID) String() string {
 	case 256 <= i && i <= 260:
 		i -= 256
 		return _CurveID_name_3[_CurveID_index_3[i]:_CurveID_index_3[i+1]]
-	case 513 <= i && i <= 514:
-		i -= 513
+	case 512 <= i && i <= 514:
+		i -= 512
 		return _CurveID_name_4[_CurveID_index_4[i]:_CurveID_index_4[i+1]]
-	case 4587 <= i && i <= 4590:
-		i -= 4587
+	case 4585 <= i && i <= 4590:
+		i -= 4585
 		return _CurveID_name_5[_CurveID_index_5[i]:_CurveID_index_5[i+1]]
 	case i == 12092:
 		return _CurveID_name_6
