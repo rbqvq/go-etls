@@ -431,7 +431,7 @@ func (hs *serverHandshakeState) pickCipherSuite() error {
 	case c.config.PreferCipherSuites:
 		preferenceOrder = configCipherSuites
 	default:
-		preferenceOrder = c.config.cipherSuites(hasAESGCMHardwareSupport && isAESGCMPreferred(hs.clientHello.cipherSuites))
+		preferenceOrder = c.config.cipherSuites(isAESGCMPreferred(hs.clientHello.cipherSuites))
 	}
 
 	for _, suiteID := range preferenceOrder {
@@ -790,7 +790,7 @@ func (hs *serverHandshakeState) doFullHandshake() error {
 		var sigType uint8
 		var sigHash crypto.Hash
 		if c.vers >= VersionTLS12 {
-			if !isSupportedSignatureAlgorithm(certVerify.signatureAlgorithm, certReq.supportedSignatureAlgorithms) {
+			if !isSupportedAlgorithm(certVerify.signatureAlgorithm, certReq.supportedSignatureAlgorithms) {
 				c.sendAlert(alertIllegalParameter)
 				return errors.New("tls: client certificate used with invalid signature algorithm")
 			}

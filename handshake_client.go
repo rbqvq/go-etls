@@ -211,8 +211,8 @@ cipherSuiteLoop:
 			// to negotiate versions now. See RFC 8446, Section 4.2.1.
 			hello.vers = VersionTLS12
 
-			hello.supportedSignatureAlgorithmsDC = config.delegatedCredentialPreferences()
-			hello.supportedCompressionAlgorithmsCert = config.certificateCompressionPreferences()
+			hello.supportedSignatureAlgorithmsDC = config.delegatedCredentialPreferences(minVersion, maxVersion)
+			hello.supportedCompressionAlgorithmsCert = config.certificateCompressionPreferences(maxVersion)
 
 			hello.alpsProtocols = make([]string, 0, len(config.NextProtoSettings))
 			for alpn := range config.NextProtoSettings {
