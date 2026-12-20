@@ -168,6 +168,7 @@ const (
 	CurveP384                CurveID = 24
 	CurveP521                CurveID = 25
 	X25519                   CurveID = 29
+	X448                     CurveID = 30
 	CurveSM2                 CurveID = 41
 	FFDHE2048                CurveID = 256
 	FFDHE3072                CurveID = 257
@@ -183,14 +184,16 @@ const (
 	SecP256r1MLKEM768        CurveID = 4587
 	SecP384r1MLKEM1024       CurveID = 4589
 	CurveSM2MLKEM768         CurveID = 4590
+	MLKEM1024X448            CurveID = 4591
 	SecP384r1Kyber768OQS     CurveID = 12092 // not IANA assigned, used for early Microsoft Edge and liboqs
 	X25519Kyber768Draft00    CurveID = 25497
 	SecP256r1Kyber768Draft00 CurveID = 25498
 )
 
-func isECDHEKeyExchange(curve CurveID) bool {
+func isLegacyKeyExchangeECDHE(curve CurveID) bool {
 	switch curve {
-	case X25519:
+	case X25519, X448:
+		// Edwards and Montgomery curves
 	case CurveP256, CurveP384, CurveP521:
 		// NIST curves
 	default:
@@ -207,7 +210,7 @@ func isTLS13OnlyKeyExchange(curve CurveID) bool {
 		// ML-KEM-512 hybrid
 	case X25519MLKEM768, SecP256r1MLKEM768, CurveSM2MLKEM768:
 		// ML-KEM-768 hybrid
-	case SecP384r1MLKEM1024:
+	case MLKEM1024X448, SecP384r1MLKEM1024:
 		// ML-KEM-1024 hybrid
 	case X25519Kyber768Draft00, SecP256r1Kyber768Draft00:
 		// Kyber-768 hybrid
@@ -227,7 +230,7 @@ func isPQKeyExchange(curve CurveID) bool {
 		// ML-KEM-512 hybrid
 	case X25519MLKEM768, SecP256r1MLKEM768, CurveSM2MLKEM768:
 		// ML-KEM-768 hybrid
-	case SecP384r1MLKEM1024:
+	case MLKEM1024X448, SecP384r1MLKEM1024:
 		// ML-KEM-1024 hybrid
 	case X25519Kyber768Draft00, SecP256r1Kyber768Draft00:
 		// Kyber-768 hybrid
@@ -245,7 +248,7 @@ func isHybridKeyExchange(curve CurveID) bool {
 		// ML-KEM-512 hybrid
 	case X25519MLKEM768, SecP256r1MLKEM768, CurveSM2MLKEM768:
 		// ML-KEM-768 hybrid
-	case SecP384r1MLKEM1024:
+	case MLKEM1024X448, SecP384r1MLKEM1024:
 		// ML-KEM-1024 hybrid
 	case X25519Kyber768Draft00, SecP256r1Kyber768Draft00:
 		// Kyber-768 hybrid

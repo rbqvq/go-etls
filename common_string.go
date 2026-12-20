@@ -79,6 +79,7 @@ func _() {
 	_ = x[CurveP384-24]
 	_ = x[CurveP521-25]
 	_ = x[X25519-29]
+	_ = x[X448-30]
 	_ = x[CurveSM2-41]
 	_ = x[FFDHE2048-256]
 	_ = x[FFDHE3072-257]
@@ -94,6 +95,7 @@ func _() {
 	_ = x[SecP256r1MLKEM768-4587]
 	_ = x[SecP384r1MLKEM1024-4589]
 	_ = x[CurveSM2MLKEM768-4590]
+	_ = x[MLKEM1024X448-4591]
 	_ = x[SecP384r1Kyber768OQS-12092]
 	_ = x[X25519Kyber768Draft00-25497]
 	_ = x[SecP256r1Kyber768Draft00-25498]
@@ -101,20 +103,21 @@ func _() {
 
 const (
 	_CurveID_name_0 = "CurveP256CurveP384CurveP521"
-	_CurveID_name_1 = "X25519"
+	_CurveID_name_1 = "X25519X448"
 	_CurveID_name_2 = "CurveSM2"
 	_CurveID_name_3 = "FFDHE2048FFDHE3072FFDHE4096FFDHE6144FFDHE8192"
 	_CurveID_name_4 = "MLKEM512MLKEM768MLKEM1024"
-	_CurveID_name_5 = "SecP256r1MLKEM512MLKEM512X25519SecP256r1MLKEM768X25519MLKEM768SecP384r1MLKEM1024CurveSM2MLKEM768"
+	_CurveID_name_5 = "SecP256r1MLKEM512MLKEM512X25519SecP256r1MLKEM768X25519MLKEM768SecP384r1MLKEM1024CurveSM2MLKEM768MLKEM1024X448"
 	_CurveID_name_6 = "not IANA assigned, used for early Microsoft Edge and liboqs"
 	_CurveID_name_7 = "X25519Kyber768Draft00SecP256r1Kyber768Draft00"
 )
 
 var (
 	_CurveID_index_0 = [...]uint8{0, 9, 18, 27}
+	_CurveID_index_1 = [...]uint8{0, 6, 10}
 	_CurveID_index_3 = [...]uint8{0, 9, 18, 27, 36, 45}
 	_CurveID_index_4 = [...]uint8{0, 8, 16, 25}
-	_CurveID_index_5 = [...]uint8{0, 17, 31, 48, 62, 80, 96}
+	_CurveID_index_5 = [...]uint8{0, 17, 31, 48, 62, 80, 96, 109}
 	_CurveID_index_7 = [...]uint8{0, 21, 45}
 )
 
@@ -123,8 +126,9 @@ func (i CurveID) String() string {
 	case 23 <= i && i <= 25:
 		i -= 23
 		return _CurveID_name_0[_CurveID_index_0[i]:_CurveID_index_0[i+1]]
-	case i == 29:
-		return _CurveID_name_1
+	case 29 <= i && i <= 30:
+		i -= 29
+		return _CurveID_name_1[_CurveID_index_1[i]:_CurveID_index_1[i+1]]
 	case i == 41:
 		return _CurveID_name_2
 	case 256 <= i && i <= 260:
@@ -133,7 +137,7 @@ func (i CurveID) String() string {
 	case 512 <= i && i <= 514:
 		i -= 512
 		return _CurveID_name_4[_CurveID_index_4[i]:_CurveID_index_4[i+1]]
-	case 4585 <= i && i <= 4590:
+	case 4585 <= i && i <= 4591:
 		i -= 4585
 		return _CurveID_name_5[_CurveID_index_5[i]:_CurveID_index_5[i+1]]
 	case i == 12092:

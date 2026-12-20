@@ -13,6 +13,7 @@ go get gitlab.com/go-extension/tls
 - AES CCM cipher
 - ARIA cipher
 - CAMELLIA cipher
+- X448 Key Exchange (RFC 8422)
 - Kernel TLS (KTLS)
 - Encrypt-then-MAC (RFC 7366)
 - TLS 1.3 0-RTT (Early Data)

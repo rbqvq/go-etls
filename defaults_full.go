@@ -19,12 +19,20 @@ func fullCipherSuites(aesGCMPreferred bool) []uint16 {
 
 func fullCurvePreferences() []CurveID {
 	return []CurveID{
-		X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, CurveSM2MLKEM768, // RECOMMENDED ML-KEM hybrid
-		X25519Kyber768Draft00, SecP256r1Kyber768Draft00, SecP384r1Kyber768OQS, // RECOMMENDED Kyber hybrid
-		MLKEM512X25519, SecP256r1MLKEM512, // ML-KEM 512-bit hybrid
-		MLKEM768, MLKEM1024, MLKEM512, // ML-KEM only
-		CurveP384, CurveP521, X25519, CurveP256, CurveSM2, // classic ECDH
-		FFDHE2048, FFDHE3072, FFDHE4096, FFDHE6144, FFDHE8192, // classic FFDH
+		// ML-KEM 768-bit hybrid
+		X25519MLKEM768, SecP256r1MLKEM768, CurveSM2MLKEM768,
+		// Kyber 768-bit hybrid
+		X25519Kyber768Draft00, SecP256r1Kyber768Draft00, SecP384r1Kyber768OQS,
+		// ML-KEM 1024-bit hybrid
+		MLKEM1024X448, SecP384r1MLKEM1024,
+		// ML-KEM 512-bit hybrid
+		MLKEM512X25519, SecP256r1MLKEM512,
+		// ML-KEM only
+		MLKEM768, MLKEM1024, MLKEM512,
+		// classic ECDH
+		X448, CurveP384, CurveP521, X25519, CurveP256, CurveSM2,
+		// classic FFDH
+		FFDHE2048, FFDHE3072, FFDHE4096, FFDHE6144, FFDHE8192,
 	}
 }
 

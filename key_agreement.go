@@ -6,7 +6,6 @@ package tls
 
 import (
 	"crypto"
-	"crypto/ecdh"
 	"crypto/md5"
 	"crypto/rsa"
 	"crypto/sha1"
@@ -16,6 +15,7 @@ import (
 	"io"
 	"slices"
 
+	"gitlab.com/CoiaPrant/lib/crypto/ecdh"
 	"golang.org/x/crypto/cryptobyte"
 )
 
@@ -159,7 +159,7 @@ func (ka *ecdheKeyAgreement) generateServerKeyExchange(config *Config, cert *Cer
 selectCurve:
 	for _, c := range config.curvePreferences(ka.version) {
 		switch {
-		case !isECDHEKeyExchange(c):
+		case !isLegacyKeyExchangeECDHE(c):
 			continue
 		case len(clientHello.supportedCurves) == 0:
 			// If the client didn't send a supported curves extension, we can use any curve we want.
@@ -397,6 +397,8 @@ func curveForCurveID(id CurveID) (ecdh.Curve, bool) {
 	switch id {
 	case X25519:
 		return ecdh.X25519(), true
+	case X448:
+		return ecdh.X448(), true
 	case CurveP256:
 		return ecdh.P256(), true
 	case CurveP384:

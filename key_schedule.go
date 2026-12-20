@@ -6,7 +6,6 @@ package tls
 
 import (
 	"crypto"
-	"crypto/ecdh"
 	"crypto/hmac"
 	"crypto/mlkem"
 	"crypto/sha3"
@@ -15,7 +14,7 @@ import (
 	"io"
 
 	sm2ecdh "github.com/emmansun/gmsm/ecdh"
-	"gitlab.com/CoiaPrant/lib/crypto/ffdh"
+	"gitlab.com/CoiaPrant/lib/crypto/dh"
 	libmlkem "gitlab.com/CoiaPrant/lib/crypto/mlkem"
 	"gitlab.com/go-extension/tls/internal/tls13"
 )
@@ -57,10 +56,9 @@ func (c *cipherSuiteTLS13) exportKeyingMaterial(s *tls13.MasterSecret, transcrip
 
 type keySharePrivateKeys struct {
 	curveID CurveID
-	ecdhe   *ecdh.PrivateKey
-	ffdhe   *ffdh.PrivateKey
-	mlkem   crypto.Decapsulator
+	dhe     *dh.PrivateKey
 	sm2     *sm2ecdh.PrivateKey
+	mlkem   crypto.Decapsulator
 }
 
 func kyberSharedSecret(mlkemSharedSecret, ciphertext []byte) []byte {
@@ -80,6 +78,8 @@ func curveForHybrid(id CurveID) CurveID {
 	switch id {
 	case X25519MLKEM768, MLKEM512X25519, X25519Kyber768Draft00: // X25519 hybrid
 		return X25519
+	case MLKEM1024X448: // X448 hybrid
+		return X448
 	case SecP256r1MLKEM768, SecP256r1MLKEM512, SecP256r1Kyber768Draft00: // SecP256r1 hybrid
 		return CurveP256
 	case SecP384r1MLKEM1024, SecP384r1Kyber768OQS: // SecP384r1 hybrid
@@ -112,25 +112,27 @@ type keyExchange interface {
 func keyExchangeForCurveID(id CurveID) (keyExchange, error) {
 	switch id {
 	case X25519:
-		return &ecdhKeyExchange{id, ecdh.X25519()}, nil
+		return &dhKeyExchange{id, dh.X25519()}, nil
+	case X448:
+		return &dhKeyExchange{id, dh.X448()}, nil
 	case CurveP256:
-		return &ecdhKeyExchange{id, ecdh.P256()}, nil
+		return &dhKeyExchange{id, dh.P256()}, nil
 	case CurveP384:
-		return &ecdhKeyExchange{id, ecdh.P384()}, nil
+		return &dhKeyExchange{id, dh.P384()}, nil
 	case CurveP521:
-		return &ecdhKeyExchange{id, ecdh.P521()}, nil
+		return &dhKeyExchange{id, dh.P521()}, nil
 	case CurveSM2:
 		return &sm2KeyExchange{id, sm2ecdh.P256()}, nil
 	case FFDHE2048:
-		return &ffdhKeyExchange{id, ffdh.FFDHE2048()}, nil
+		return &dhKeyExchange{id, dh.FFDHE2048()}, nil
 	case FFDHE3072:
-		return &ffdhKeyExchange{id, ffdh.FFDHE3072()}, nil
+		return &dhKeyExchange{id, dh.FFDHE3072()}, nil
 	case FFDHE4096:
-		return &ffdhKeyExchange{id, ffdh.FFDHE4096()}, nil
+		return &dhKeyExchange{id, dh.FFDHE4096()}, nil
 	case FFDHE6144:
-		return &ffdhKeyExchange{id, ffdh.FFDHE6144()}, nil
+		return &dhKeyExchange{id, dh.FFDHE6144()}, nil
 	case FFDHE8192:
-		return &ffdhKeyExchange{id, ffdh.FFDHE8192()}, nil
+		return &dhKeyExchange{id, dh.FFDHE8192()}, nil
 	case MLKEM512:
 		return &mlkemKeyExchange{id, newMLKEMPrivateKey512, newMLKEMPublicKey512}, nil
 	case MLKEM768:
@@ -139,20 +141,20 @@ func keyExchangeForCurveID(id CurveID) (keyExchange, error) {
 		return &mlkemKeyExchange{id, newMLKEMPrivateKey1024, newMLKEMPublicKey1024}, nil
 	case MLKEM512X25519:
 		// For MLKEM512X25519, the ML-KEM-512 encapsulation key comes first.
-		// See draft-rosomakho-tls-ecdhe-mlkem512-01, Section 4.1.
+		// See draft-rosomakho-tls-dhe-mlkem512-01, Section 4.1.
 		return &hybridKeyExchange{
 			id,
-			&ecdhKeyExchange{X25519, ecdh.X25519()},
+			&dhKeyExchange{X25519, dh.X25519()},
 			&mlkemKeyExchange{MLKEM512, newMLKEMPrivateKey512, newMLKEMPublicKey512},
 			false, 32,
 			libmlkem.EncapsulationKeySize512, libmlkem.CiphertextSize512,
 		}, nil
 	case SecP256r1MLKEM512:
 		// For SecP256r1MLKEM512, the ECDH share comes first.
-		// See draft-rosomakho-tls-ecdhe-mlkem512-01, Section 4.2.
+		// See draft-rosomakho-tls-dhe-mlkem512-01, Section 4.2.
 		return &hybridKeyExchange{
 			id,
-			&ecdhKeyExchange{CurveP256, ecdh.P256()},
+			&dhKeyExchange{CurveP256, dh.P256()},
 			&mlkemKeyExchange{MLKEM512, newMLKEMPrivateKey512, newMLKEMPublicKey512},
 			true, 65,
 			libmlkem.EncapsulationKeySize512, libmlkem.CiphertextSize512,
@@ -162,7 +164,7 @@ func keyExchangeForCurveID(id CurveID) (keyExchange, error) {
 		// See RFC 10024, Section 4.1.
 		return &hybridKeyExchange{
 			id,
-			&ecdhKeyExchange{X25519, ecdh.X25519()},
+			&dhKeyExchange{X25519, dh.X25519()},
 			&mlkemKeyExchange{MLKEM768, newMLKEMPrivateKey768, newMLKEMPublicKey768},
 			false, 32,
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
@@ -172,7 +174,7 @@ func keyExchangeForCurveID(id CurveID) (keyExchange, error) {
 		// See RFC 10024, Section 4.1.
 		return &hybridKeyExchange{
 			id,
-			&ecdhKeyExchange{CurveP256, ecdh.P256()},
+			&dhKeyExchange{CurveP256, dh.P256()},
 			&mlkemKeyExchange{MLKEM768, newMLKEMPrivateKey768, newMLKEMPublicKey768},
 			true, 65,
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
@@ -182,7 +184,7 @@ func keyExchangeForCurveID(id CurveID) (keyExchange, error) {
 		// See RFC 10024, Section 4.1.
 		return &hybridKeyExchange{
 			id,
-			&ecdhKeyExchange{CurveP384, ecdh.P384()},
+			&dhKeyExchange{CurveP384, dh.P384()},
 			&mlkemKeyExchange{MLKEM1024, newMLKEMPrivateKey1024, newMLKEMPublicKey1024},
 			true, 97,
 			mlkem.EncapsulationKeySize1024, mlkem.CiphertextSize1024,
@@ -197,30 +199,41 @@ func keyExchangeForCurveID(id CurveID) (keyExchange, error) {
 			true, 65,
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
 		}, nil
+	case MLKEM1024X448:
+		// For MLKEM1024X448, the ML-KEM-1024 encapsulation key comes first.
+		// See draft-preussmattsson-tls-mlkem1024-x448-04, Section 3.1.
+		return &hybridKeyExchange{
+			id,
+			&dhKeyExchange{X448, dh.X448()},
+			&mlkemKeyExchange{MLKEM1024, newMLKEMPrivateKey1024, newMLKEMPublicKey1024},
+			false, 56,
+			mlkem.EncapsulationKeySize1024, mlkem.CiphertextSize1024,
+		}, nil
 	case X25519Kyber768Draft00:
 		// For X25519Kyber768Draft00, the ECDH share comes first.
 		// See draft-tls-westerbaan-xyber768d00-03, Section 3.
 		return &hybridKeyExchange{
 			id,
-			&ecdhKeyExchange{X25519, ecdh.X25519()},
+			&dhKeyExchange{X25519, dh.X25519()},
 			&kyberKeyExchange{MLKEM768, newMLKEMPrivateKey768, newMLKEMPublicKey768},
 			true, 32,
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
 		}, nil
 	case SecP256r1Kyber768Draft00:
 		// For SecP256r1Kyber768Draft00, the ECDH share comes first.
-		// See draft-kwiatkowski-tls-ecdhe-kyber-01, Section 3.1.
+		// See draft-kwiatkowski-tls-dhe-kyber-01, Section 3.1.
 		return &hybridKeyExchange{
 			id,
-			&ecdhKeyExchange{CurveP256, ecdh.P256()},
+			&dhKeyExchange{CurveP256, dh.P256()},
 			&kyberKeyExchange{MLKEM768, newMLKEMPrivateKey768, newMLKEMPublicKey768},
 			true, 65,
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
 		}, nil
 	case SecP384r1Kyber768OQS:
+		// For SecP384r1Kyber768OQS, the ECDH share comes first.
 		return &hybridKeyExchange{
 			id,
-			&ecdhKeyExchange{CurveP384, ecdh.P384()},
+			&dhKeyExchange{CurveP384, dh.P384()},
 			&kyberKeyExchange{MLKEM768, newMLKEMPrivateKey768, newMLKEMPublicKey768},
 			true, 97,
 			mlkem.EncapsulationKeySize768, mlkem.CiphertextSize768,
@@ -332,55 +345,6 @@ func (ke *kyberKeyExchange) clientSharedSecret(priv *keySharePrivateKeys, server
 	return sharedKey, nil
 }
 
-type ecdhKeyExchange struct {
-	id    CurveID
-	curve ecdh.Curve
-}
-
-func (ke *ecdhKeyExchange) keyShare(rand io.Reader) (*keySharePrivateKeys, keyShare, error) {
-	priv, err := ke.curve.GenerateKey(rand)
-	if err != nil {
-		return nil, keyShare{}, err
-	}
-	return &keySharePrivateKeys{curveID: ke.id, ecdhe: priv}, keyShare{ke.id, priv.PublicKey().Bytes()}, nil
-}
-
-func (ke *ecdhKeyExchange) keyShareGenerate(rand io.Reader, g keyGenerator) (*keySharePrivateKeys, keyShare, error) {
-	priv, err := g.GenerateKeyECDH(rand, ke.id, ke.curve)
-	if err != nil {
-		return nil, keyShare{}, err
-	}
-	return &keySharePrivateKeys{curveID: ke.id, ecdhe: priv}, keyShare{ke.id, priv.PublicKey().Bytes()}, nil
-}
-
-func (ke *ecdhKeyExchange) serverSharedSecret(rand io.Reader, clientKeyShare []byte) ([]byte, keyShare, error) {
-	key, err := ke.curve.GenerateKey(rand)
-	if err != nil {
-		return nil, keyShare{}, err
-	}
-	peerKey, err := ke.curve.NewPublicKey(clientKeyShare)
-	if err != nil {
-		return nil, keyShare{}, err
-	}
-	sharedKey, err := key.ECDH(peerKey)
-	if err != nil {
-		return nil, keyShare{}, err
-	}
-	return sharedKey, keyShare{ke.id, key.PublicKey().Bytes()}, nil
-}
-
-func (ke *ecdhKeyExchange) clientSharedSecret(priv *keySharePrivateKeys, serverKeyShare []byte) ([]byte, error) {
-	peerKey, err := ke.curve.NewPublicKey(serverKeyShare)
-	if err != nil {
-		return nil, err
-	}
-	sharedKey, err := priv.ecdhe.ECDH(peerKey)
-	if err != nil {
-		return nil, err
-	}
-	return sharedKey, nil
-}
-
 type sm2KeyExchange struct {
 	id    CurveID
 	curve sm2ecdh.Curve
@@ -430,28 +394,28 @@ func (ke *sm2KeyExchange) clientSharedSecret(priv *keySharePrivateKeys, serverKe
 	return sharedKey, nil
 }
 
-type ffdhKeyExchange struct {
+type dhKeyExchange struct {
 	id    CurveID
-	group ffdh.Group
+	group dh.Group
 }
 
-func (ke *ffdhKeyExchange) keyShare(rand io.Reader) (*keySharePrivateKeys, keyShare, error) {
+func (ke *dhKeyExchange) keyShare(rand io.Reader) (*keySharePrivateKeys, keyShare, error) {
 	priv, err := ke.group.GenerateKey(rand)
 	if err != nil {
 		return nil, keyShare{}, err
 	}
-	return &keySharePrivateKeys{curveID: ke.id, ffdhe: priv}, keyShare{ke.id, priv.PublicKey().Bytes()}, nil
+	return &keySharePrivateKeys{curveID: ke.id, dhe: priv}, keyShare{ke.id, priv.PublicKey().Bytes()}, nil
 }
 
-func (ke *ffdhKeyExchange) keyShareGenerate(rand io.Reader, g keyGenerator) (*keySharePrivateKeys, keyShare, error) {
-	priv, err := g.GenerateKeyFFDH(rand, ke.id, ke.group)
+func (ke *dhKeyExchange) keyShareGenerate(rand io.Reader, g keyGenerator) (*keySharePrivateKeys, keyShare, error) {
+	priv, err := g.GenerateKeyDH(rand, ke.id, ke.group)
 	if err != nil {
 		return nil, keyShare{}, err
 	}
-	return &keySharePrivateKeys{curveID: ke.id, ffdhe: priv}, keyShare{ke.id, priv.PublicKey().Bytes()}, nil
+	return &keySharePrivateKeys{curveID: ke.id, dhe: priv}, keyShare{ke.id, priv.PublicKey().Bytes()}, nil
 }
 
-func (ke *ffdhKeyExchange) serverSharedSecret(rand io.Reader, clientKeyShare []byte) ([]byte, keyShare, error) {
+func (ke *dhKeyExchange) serverSharedSecret(rand io.Reader, clientKeyShare []byte) ([]byte, keyShare, error) {
 	key, err := ke.group.GenerateKey(rand)
 	if err != nil {
 		return nil, keyShare{}, err
@@ -460,19 +424,19 @@ func (ke *ffdhKeyExchange) serverSharedSecret(rand io.Reader, clientKeyShare []b
 	if err != nil {
 		return nil, keyShare{}, err
 	}
-	sharedKey, err := key.FFDH(peerKey)
+	sharedKey, err := key.DH(peerKey)
 	if err != nil {
 		return nil, keyShare{}, err
 	}
 	return sharedKey, keyShare{ke.id, key.PublicKey().Bytes()}, nil
 }
 
-func (ke *ffdhKeyExchange) clientSharedSecret(priv *keySharePrivateKeys, serverKeyShare []byte) ([]byte, error) {
+func (ke *dhKeyExchange) clientSharedSecret(priv *keySharePrivateKeys, serverKeyShare []byte) ([]byte, error) {
 	peerKey, err := ke.group.NewPublicKey(serverKeyShare)
 	if err != nil {
 		return nil, err
 	}
-	sharedKey, err := priv.ffdhe.FFDH(peerKey)
+	sharedKey, err := priv.dhe.DH(peerKey)
 	if err != nil {
 		return nil, err
 	}
@@ -502,8 +466,7 @@ func (ke *hybridKeyExchange) keyShare(rand io.Reader) (*keySharePrivateKeys, key
 
 	priv := &keySharePrivateKeys{
 		curveID: ke.id,
-		ecdhe:   privDH.ecdhe,
-		ffdhe:   privDH.ffdhe,
+		dhe:     privDH.dhe,
 		sm2:     privDH.sm2,
 		mlkem:   privKEM.mlkem,
 	}
@@ -530,8 +493,7 @@ func (ke *hybridKeyExchange) keyShareGenerate(rand io.Reader, g keyGenerator) (*
 
 	priv := &keySharePrivateKeys{
 		curveID: ke.id,
-		ecdhe:   privDH.ecdhe,
-		ffdhe:   privDH.ffdhe,
+		dhe:     privDH.dhe,
 		sm2:     privDH.sm2,
 		mlkem:   privKEM.mlkem,
 	}
