@@ -8,13 +8,13 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/ecdh"
-	"crypto/fips140"
 	"crypto/mlkem"
 	"crypto/rand"
 	"crypto/sha3"
 	"errors"
 
-	"gitlab.com/go-extension/tls/internal/byteorder"
+	libmlkem "gitlab.com/CoiaPrant/lib/crypto/mlkem"
+	"gitlab.com/CoiaPrant/lib/encoding/byteorder"
 )
 
 var mlkem768X25519 = &hybridKEM{
@@ -169,10 +169,7 @@ func (kem *hybridKEM) NewPublicKey(data []byte) (PublicKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	var k *ecdh.PublicKey
-	fips140.WithoutEnforcement(func() { // Hybrid of ML-KEM, which is Approved.
-		k, err = kem.curve.NewPublicKey(data[kem.pqEncapsKeySize:])
-	})
+	k, err := kem.curve.NewPublicKey(data[kem.pqEncapsKeySize:])
 	if err != nil {
 		return nil, err
 	}
@@ -190,20 +187,14 @@ func (pk *hybridPublicKey) Bytes() []byte {
 var testingOnlyEncapsulate func() (ss, ct []byte)
 
 func (pk *hybridPublicKey) encap() (sharedSecret []byte, encapPub []byte, err error) {
-	var skE *ecdh.PrivateKey
-	fips140.WithoutEnforcement(func() { // Hybrid of ML-KEM, which is Approved.
-		skE, err = pk.t.Curve().GenerateKey(rand.Reader)
-	})
+	skE, err := pk.t.Curve().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, nil, err
 	}
 	if testingOnlyGenerateKey != nil {
 		skE = testingOnlyGenerateKey()
 	}
-	var ssT []byte
-	fips140.WithoutEnforcement(func() {
-		ssT, err = skE.ECDH(pk.t)
-	})
+	ssT, err := skE.ECDH(pk.t)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -269,10 +260,7 @@ func (kem *hybridKEM) NewPrivateKey(priv []byte) (PrivateKey, error) {
 	seedT := make([]byte, kem.curveSeedSize)
 	for {
 		s.Read(seedT)
-		var k ecdh.KeyExchanger
-		fips140.WithoutEnforcement(func() { // Hybrid of ML-KEM, which is Approved.
-			k, err = kem.curve.NewPrivateKey(seedT)
-		})
+		k, err := kem.curve.NewPrivateKey(seedT)
 		if err != nil {
 			continue
 		}
@@ -339,22 +327,35 @@ func (k *hybridPrivateKey) decap(enc []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	var pub *ecdh.PublicKey
-	fips140.WithoutEnforcement(func() { // Hybrid of ML-KEM, which is Approved.
-		pub, err = k.t.Curve().NewPublicKey(ctT)
-	})
+	pub, err := k.t.Curve().NewPublicKey(ctT)
 	if err != nil {
 		return nil, err
 	}
-	var ssT []byte
-	fips140.WithoutEnforcement(func() {
-		ssT, err = k.t.ECDH(pub)
-	})
+	ssT, err := k.t.ECDH(pub)
 	if err != nil {
 		return nil, err
 	}
 	ss := k.kem.sharedSecret(ssPQ, ssT, ctT, k.t.PublicKey().Bytes())
 	return ss, nil
+}
+
+var mlkem512 = &mlkemKEM{
+	id:             0x0040,
+	ciphertextSize: libmlkem.CiphertextSize512,
+	newPublicKey: func(data []byte) (crypto.Encapsulator, error) {
+		return libmlkem.NewEncapsulationKey512(data)
+	},
+	newPrivateKey: func(data []byte) (crypto.Decapsulator, error) {
+		return libmlkem.NewDecapsulationKey512(data)
+	},
+	generateKey: func() (crypto.Decapsulator, error) {
+		return libmlkem.GenerateKey512()
+	},
+}
+
+// MLKEM512 returns a KEM implementing ML-KEM-512 from draft-ietf-hpke-pq.
+func MLKEM512() KEM {
+	return mlkem512
 }
 
 var mlkem768 = &mlkemKEM{

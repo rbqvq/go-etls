@@ -8,7 +8,7 @@ import (
 	"io"
 	"slices"
 
-	"gitlab.com/go-extension/tls/internal/byteorder"
+	"gitlab.com/CoiaPrant/lib/encoding/byteorder"
 )
 
 // based on spec's GreaseStyle, GREASE_PLACEHOLDER may be replaced by another GREASE value

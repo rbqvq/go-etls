@@ -28,7 +28,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rogpeppe/go-internal/testenv"
+	"gitlab.com/CoiaPrant/lib/testing/testenv"
 )
 
 func testClientHello(t *testing.T, serverConfig *Config, m handshakeMessage) {

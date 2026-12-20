@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"hash"
 
-	"gitlab.com/go-extension/tls/internal/byteorder"
+	"gitlab.com/CoiaPrant/lib/encoding/byteorder"
 )
 
 // The KDF is one of the three components of an HPKE ciphersuite, implementing

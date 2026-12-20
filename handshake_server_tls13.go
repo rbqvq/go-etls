@@ -19,9 +19,9 @@ import (
 	"sort"
 	"time"
 
+	"gitlab.com/CoiaPrant/lib/encoding/byteorder"
 	ehash "gitlab.com/go-extension/hash"
 	"gitlab.com/go-extension/tls/extensions"
-	"gitlab.com/go-extension/tls/internal/byteorder"
 	"gitlab.com/go-extension/tls/internal/hpke"
 	"gitlab.com/go-extension/tls/internal/tls13"
 )

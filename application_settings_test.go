@@ -7,8 +7,8 @@ package tls
 import (
 	"testing"
 
-	"github.com/rogpeppe/go-internal/testenv"
 	"gitlab.com/CoiaPrant/lib/net/transport/tls/application_settings/h2"
+	"gitlab.com/CoiaPrant/lib/testing/testenv"
 )
 
 func TestALPS(t *testing.T) {

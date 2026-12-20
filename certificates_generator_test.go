@@ -26,7 +26,7 @@ import (
 	"testing/cryptotest"
 	"time"
 
-	"github.com/rogpeppe/go-internal/testenv"
+	"gitlab.com/CoiaPrant/lib/testing/testenv"
 )
 
 var generate = flag.Bool("generate", false, "regenerate certificates_test.go")

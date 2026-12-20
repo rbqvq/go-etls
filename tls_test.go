@@ -31,7 +31,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rogpeppe/go-internal/testenv"
+	"gitlab.com/CoiaPrant/lib/testing/testenv"
 	"gitlab.com/go-extension/tls/extensions"
 	"golang.org/x/crypto/cryptobyte"
 )

@@ -12,9 +12,9 @@ import (
 	"reflect"
 	"slices"
 
+	"gitlab.com/CoiaPrant/lib/encoding/byteorder"
 	"gitlab.com/CoiaPrant/lib/sys"
 	"gitlab.com/go-extension/tls/extensions"
-	"gitlab.com/go-extension/tls/internal/byteorder"
 )
 
 // ECHConfig configures Encrypted Client Hello (ECH).

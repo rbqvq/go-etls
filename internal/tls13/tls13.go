@@ -7,7 +7,7 @@ package tls13
 import (
 	"hash"
 
-	"gitlab.com/go-extension/tls/internal/byteorder"
+	"gitlab.com/CoiaPrant/lib/encoding/byteorder"
 	"gitlab.com/go-extension/tls/internal/hkdf"
 )
 

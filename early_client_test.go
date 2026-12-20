@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rogpeppe/go-internal/testenv"
+	"gitlab.com/CoiaPrant/lib/testing/testenv"
 )
 
 var CI = os.Getenv("CI") != ""

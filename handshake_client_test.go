@@ -32,7 +32,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.com/go-extension/tls/internal/byteorder"
+	"gitlab.com/CoiaPrant/lib/encoding/byteorder"
 )
 
 // Note: see comment in handshake_test.go for details of how the reference

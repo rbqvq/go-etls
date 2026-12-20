@@ -12,7 +12,7 @@ import (
 	"crypto/cipher"
 	"errors"
 
-	"gitlab.com/go-extension/tls/internal/byteorder"
+	"gitlab.com/CoiaPrant/lib/encoding/byteorder"
 )
 
 type context struct {

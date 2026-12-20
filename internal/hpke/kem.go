@@ -10,7 +10,7 @@ import (
 	"errors"
 	"slices"
 
-	"gitlab.com/go-extension/tls/internal/byteorder"
+	"gitlab.com/CoiaPrant/lib/encoding/byteorder"
 )
 
 // A KEM is a Key Encapsulation Mechanism, one of the three components of an
@@ -54,6 +54,8 @@ func NewKEM(id uint16) (KEM, error) {
 		return DHKEM(ecdh.P521()), nil
 	case 0x0020: // DHKEM(X25519, HKDF-SHA256)
 		return DHKEM(ecdh.X25519()), nil
+	case 0x0040: // ML-KEM-512
+		return MLKEM512(), nil
 	case 0x0041: // ML-KEM-768
 		return MLKEM768(), nil
 	case 0x0042: // ML-KEM-1024
