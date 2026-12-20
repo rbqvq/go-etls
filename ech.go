@@ -187,7 +187,7 @@ func pickECHConfig(list []echConfig, preferences []uint16) (*echConfig, hpke.Pub
 		var hpkeKDF hpke.KDF
 		var hpkeAEAD hpke.AEAD
 		found := false
-		for i, cs := range ec.SymmetricCipherSuite {
+		for _, cs := range ec.SymmetricCipherSuite {
 			// All of the supported AEADs and KDFs are fine, rather than
 			// imposing some sort of preference here, we just pick the first
 			// valid suite.
@@ -207,7 +207,7 @@ func pickECHConfig(list []echConfig, preferences []uint16) (*echConfig, hpke.Pub
 			if len(preferences) == 0 {
 				return &ec, pub, kdf, aead
 			}
-			if !(i == 0 || slices.Contains(preferences, cs.AEADID)) {
+			if found && !slices.Contains(preferences, cs.AEADID) {
 				continue
 			}
 			hpkeKDF, hpkeAEAD = kdf, aead
