@@ -1635,32 +1635,7 @@ func (c *Config) keySharePreferences(version uint16) []CurveID {
 
 	supportedCurves := c.curvePreferences(version)
 	if c == nil || len(c.KeySharePreferences) == 0 {
-		keySharePreferences := make([]CurveID, 0, 2)
-		for _, curveID := range supportedCurves {
-			keySharePreferences = append(keySharePreferences, curveID)
-
-			if isGREASE(curveID) {
-				continue
-			}
-
-			if !isHybridKeyExchange(curveID) {
-				break
-			}
-
-			curveID = curveForHybrid(curveID)
-			switch curveID {
-			case X25519, CurveP256, CurveSM2:
-				// See https://go.dev/issues/83641
-				curveID = CurveP384
-			}
-			if !slices.Contains(supportedCurves, curveID) {
-				break
-			}
-
-			keySharePreferences = append(keySharePreferences, curveID)
-			break
-		}
-		return keySharePreferences
+		return defaultKeySharePreferences(supportedCurves)
 	}
 
 	return slices.DeleteFunc(slices.Clone(c.KeySharePreferences), func(keyShare CurveID) bool {

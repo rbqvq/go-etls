@@ -23,6 +23,35 @@ func defaultCurvePreferences() []CurveID {
 	}
 }
 
+func defaultKeySharePreferences(supportedCurves []CurveID) []CurveID {
+	keySharePreferences := make([]CurveID, 0, 2)
+	for _, curveID := range supportedCurves {
+		keySharePreferences = append(keySharePreferences, curveID)
+
+		if isGREASE(curveID) {
+			continue
+		}
+
+		if !isHybridKeyExchange(curveID) {
+			break
+		}
+
+		curveID = curveForHybrid(curveID)
+		switch curveID {
+		case X25519, CurveP256, CurveSM2:
+			// See https://go.dev/issues/83641
+			curveID = CurveP384
+		}
+		if !slices.Contains(supportedCurves, curveID) {
+			break
+		}
+
+		keySharePreferences = append(keySharePreferences, curveID)
+		break
+	}
+	return keySharePreferences
+}
+
 func defaultCipherSuites(aesGCMPreferred bool) []uint16 {
 	cipherSuites := supportedCipherSuites(aesGCMPreferred)
 	return slices.DeleteFunc(cipherSuites, func(c uint16) bool {
