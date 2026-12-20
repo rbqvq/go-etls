@@ -10,25 +10,25 @@ go get gitlab.com/go-extension/tls
 
 ## Features
 
-- AES CCM cipher
-- ARIA cipher
-- CAMELLIA cipher
-- X448 Key Exchange (RFC 8422)
+- Counter with CBC-MAC (CCM) Cipher Suite (RFC 3610)
+- ARIA Cipher Suite (RFC 6209)
+- CAMELLIA Cipher Suite (RFC 6367)
 - Kernel TLS (KTLS)
 - Encrypt-then-MAC (RFC 7366)
+- Record Size Limit (RFC 8449)
+- X448 Key Exchange (RFC 8422)
+- GREASE (RFC 8701)
 - TLS 1.3 0-RTT (Early Data)
-- TLS 1.3 SM4 cipher, CurveSM2 (RFC 8998)
+- TLS 1.3 SM4 Cipher Suite, CurveSM2 Key Exchange (RFC 8998)
 - TLS 1.3 FFDHE Key Exchange (RFC 7919)
-- TLS 1.3 Hybrid Kyber Key Exchange
-- TLS 1.3 Pure ML-KEM Key Exchange
+- TLS 1.3 Hybrid Kyber Key Exchange (Kyber 768)
+- TLS 1.3 Pure ML-KEM Key Exchange (ML-KEM 512/768/1024)
 - TLS 1.3 Hybrid ML-KEM Key Exchange
 - TLS 1.3 Delegated Credential (RFC 9345)
-- Compressed certificate
-- Record Size Limit
-- Application-Layer Protocol Settings (ALPS)
-- GREASE
-- Custom extension
-- The latest SSLKEYLOGFILE specification (RFC 9850)
+- TLS 1.3 Compressed Certificate (RFC 8879)
+- TLS 1.3 Application-Layer Protocol Settings (ALPS)
+- Custom TLS Extension
+- Latest SSLKEYLOGFILE specification (RFC 9850)
 - Custom fingerprint for Client via [tlsfinger](https://gitlab.com/go-extension/tlsfinger)
 - Custom fingerprint for Server
 
