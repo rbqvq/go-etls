@@ -60,6 +60,8 @@ func defaultCipherSuites(aesGCMPreferred bool) []uint16 {
 }
 
 var defaultCipherSuitesTLS13 = []uint16{
+	TLS_AEGIS_128L_SHA256,
+	TLS_AEGIS_256_SHA512,
 	TLS_AES_128_GCM_SHA256,
 	TLS_AES_256_GCM_SHA384,
 	TLS_AES_128_CCM_SHA256,
@@ -71,6 +73,8 @@ var defaultCipherSuitesTLS13 = []uint16{
 
 var defaultCipherSuitesTLS13NoAES = []uint16{
 	TLS_CHACHA20_POLY1305_SHA256,
+	TLS_AEGIS_128L_SHA256,
+	TLS_AEGIS_256_SHA512,
 	TLS_AES_128_GCM_SHA256,
 	TLS_AES_256_GCM_SHA384,
 	TLS_AES_128_CCM_SHA256,

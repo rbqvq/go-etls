@@ -21,6 +21,7 @@ import (
 	"github.com/RyuaNerin/go-krypto/aria"
 	"github.com/dgryski/go-camellia"
 	"github.com/emmansun/gmsm/sm4"
+	"github.com/ericlagergren/aegis"
 	"gitlab.com/CoiaPrant/lib/crypto/cipher/ccm"
 	"gitlab.com/CoiaPrant/lib/sys"
 	ehash "gitlab.com/go-extension/hash"
@@ -64,6 +65,8 @@ func CipherSuites() []*CipherSuite {
 		{TLS_CHACHA20_POLY1305_SHA256, "TLS_CHACHA20_POLY1305_SHA256", supportedOnlyTLS13, false},
 		{TLS_AES_128_CCM_SHA256, "TLS_AES_128_CCM_SHA256", supportedOnlyTLS13, false},
 		{TLS_AES_128_CCM_8_SHA256, "TLS_AES_128_CCM_8_SHA256", supportedOnlyTLS13, false},
+		{TLS_AEGIS_256_SHA512, "TLS_AEGIS_256_SHA512", supportedOnlyTLS13, false},
+		{TLS_AEGIS_128L_SHA256, "TLS_AEGIS_128L_SHA256", supportedOnlyTLS13, false},
 
 		{TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", supportedUpToTLS12, false},
 		{TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA, "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA", supportedUpToTLS12, false},
@@ -218,20 +221,20 @@ var cipherSuites = []*cipherSuite{ // TODO: replace with a map, since the order 
 	{TLS_ECDHE_ECDSA_WITH_ARIA_256_CBC_SHA384, 32, 48, 16, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteSHA384, cipherARIA, macSHA384, nil},
 	{TLS_ECDHE_RSA_WITH_ARIA_128_CBC_SHA256, 16, 32, 16, ecdheRSAKA, suiteECDHE, cipherARIA, macSHA256, nil},
 	{TLS_ECDHE_RSA_WITH_ARIA_256_CBC_SHA384, 32, 48, 16, ecdheRSAKA, suiteECDHE | suiteSHA384, cipherARIA, macSHA384, nil},
-	{TLS_ECDHE_ECDSA_WITH_CAMELLIA_128_GCM_SHA256, 16, 0, 4, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteTLS12, nil, nil, aeadCAMELLIAGCM},
-	{TLS_ECDHE_ECDSA_WITH_CAMELLIA_256_GCM_SHA384, 32, 0, 4, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteTLS12 | suiteSHA384, nil, nil, aeadCAMELLIAGCM},
-	{TLS_ECDHE_RSA_WITH_CAMELLIA_128_GCM_SHA256, 16, 0, 4, ecdheRSAKA, suiteECDHE | suiteTLS12, nil, nil, aeadCAMELLIAGCM},
-	{TLS_ECDHE_RSA_WITH_CAMELLIA_256_GCM_SHA384, 32, 0, 4, ecdheRSAKA, suiteECDHE | suiteTLS12 | suiteSHA384, nil, nil, aeadCAMELLIAGCM},
-	{TLS_ECDHE_ECDSA_WITH_CAMELLIA_128_CBC_SHA256, 16, 32, 16, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteTLS12, cipherCAMELLIA, macSHA256, nil},
-	{TLS_ECDHE_ECDSA_WITH_CAMELLIA_256_CBC_SHA384, 32, 48, 16, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteTLS12 | suiteSHA384, cipherCAMELLIA, macSHA384, nil},
-	{TLS_ECDHE_RSA_WITH_CAMELLIA_128_CBC_SHA256, 16, 32, 16, ecdheRSAKA, suiteECDHE | suiteTLS12, cipherCAMELLIA, macSHA256, nil},
-	{TLS_ECDHE_RSA_WITH_CAMELLIA_256_CBC_SHA384, 32, 48, 16, ecdheRSAKA, suiteECDHE | suiteTLS12 | suiteSHA384, cipherCAMELLIA, macSHA384, nil},
+	{TLS_ECDHE_ECDSA_WITH_CAMELLIA_128_GCM_SHA256, 16, 0, 4, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteTLS12, nil, nil, aeadCamelliaGCM},
+	{TLS_ECDHE_ECDSA_WITH_CAMELLIA_256_GCM_SHA384, 32, 0, 4, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteTLS12 | suiteSHA384, nil, nil, aeadCamelliaGCM},
+	{TLS_ECDHE_RSA_WITH_CAMELLIA_128_GCM_SHA256, 16, 0, 4, ecdheRSAKA, suiteECDHE | suiteTLS12, nil, nil, aeadCamelliaGCM},
+	{TLS_ECDHE_RSA_WITH_CAMELLIA_256_GCM_SHA384, 32, 0, 4, ecdheRSAKA, suiteECDHE | suiteTLS12 | suiteSHA384, nil, nil, aeadCamelliaGCM},
+	{TLS_ECDHE_ECDSA_WITH_CAMELLIA_128_CBC_SHA256, 16, 32, 16, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteTLS12, cipherCamellia, macSHA256, nil},
+	{TLS_ECDHE_ECDSA_WITH_CAMELLIA_256_CBC_SHA384, 32, 48, 16, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteTLS12 | suiteSHA384, cipherCamellia, macSHA384, nil},
+	{TLS_ECDHE_RSA_WITH_CAMELLIA_128_CBC_SHA256, 16, 32, 16, ecdheRSAKA, suiteECDHE | suiteTLS12, cipherCamellia, macSHA256, nil},
+	{TLS_ECDHE_RSA_WITH_CAMELLIA_256_CBC_SHA384, 32, 48, 16, ecdheRSAKA, suiteECDHE | suiteTLS12 | suiteSHA384, cipherCamellia, macSHA384, nil},
 	{TLS_RSA_WITH_ARIA_128_GCM_SHA256, 16, 0, 4, rsaKA, suiteTLS12, nil, nil, aeadARIAGCM},
 	{TLS_RSA_WITH_ARIA_256_GCM_SHA384, 32, 0, 4, rsaKA, suiteTLS12 | suiteSHA384, nil, nil, aeadARIAGCM},
 	{TLS_RSA_WITH_ARIA_128_CBC_SHA256, 16, 32, 16, rsaKA, 0, cipherARIA, macSHA256, nil},
 	{TLS_RSA_WITH_ARIA_256_CBC_SHA384, 32, 48, 16, rsaKA, suiteSHA384, cipherARIA, macSHA384, nil},
-	{TLS_RSA_WITH_CAMELLIA_128_GCM_SHA256, 16, 0, 4, rsaKA, suiteTLS12, nil, nil, aeadCAMELLIAGCM},
-	{TLS_RSA_WITH_CAMELLIA_256_GCM_SHA384, 32, 0, 4, rsaKA, suiteTLS12 | suiteSHA384, nil, nil, aeadCAMELLIAGCM},
+	{TLS_RSA_WITH_CAMELLIA_128_GCM_SHA256, 16, 0, 4, rsaKA, suiteTLS12, nil, nil, aeadCamelliaGCM},
+	{TLS_RSA_WITH_CAMELLIA_256_GCM_SHA384, 32, 0, 4, rsaKA, suiteTLS12 | suiteSHA384, nil, nil, aeadCamelliaGCM},
 	{TLS_RSA_WITH_AES_128_GCM_SHA256, 16, 0, 4, rsaKA, suiteTLS12, nil, nil, aeadAESGCM},
 	{TLS_RSA_WITH_AES_256_GCM_SHA384, 32, 0, 4, rsaKA, suiteTLS12 | suiteSHA384, nil, nil, aeadAESGCM},
 	{TLS_RSA_WITH_AES_128_CCM_SHA256, 16, 0, 4, rsaKA, suiteTLS12, nil, nil, aeadAESCCM},
@@ -275,13 +278,15 @@ type cipherSuiteTLS13 struct {
 }
 
 var cipherSuitesTLS13 = []*cipherSuiteTLS13{ // TODO: replace with a map.
+	{TLS_SM4_GCM_SM3, 16, aeadSM4GCMTLS13, ehash.SM3},
+	{TLS_SM4_CCM_SM3, 16, aeadSM4CCMTLS13, ehash.SM3},
 	{TLS_AES_128_GCM_SHA256, 16, aeadAESGCMTLS13, crypto.SHA256},
 	{TLS_AES_128_CCM_SHA256, 16, aeadAESCCMTLS13, crypto.SHA256},
 	{TLS_AES_128_CCM_8_SHA256, 16, aeadAESCCM8TLS13, crypto.SHA256},
 	{TLS_CHACHA20_POLY1305_SHA256, 32, aeadChaCha20Poly1305, crypto.SHA256},
 	{TLS_AES_256_GCM_SHA384, 32, aeadAESGCMTLS13, crypto.SHA384},
-	{TLS_SM4_GCM_SM3, 16, aeadSM4GCMTLS13, ehash.SM3},
-	{TLS_SM4_CCM_SM3, 16, aeadSM4CCMTLS13, ehash.SM3},
+	{TLS_AEGIS_256_SHA512, 32, aeadAEGISTLS13, crypto.SHA512},
+	{TLS_AEGIS_128L_SHA256, 16, aeadAEGISTLS13, crypto.SHA256},
 }
 
 func supportedCipherSuites(aesGCMPreferred bool) []uint16 {
@@ -432,6 +437,7 @@ var cipherSuitesPreferenceOrder = []uint16{
 	TLS_RSA_WITH_RC4_128_SHA,
 
 	// TLS 1.3
+	TLS_AEGIS_128L_SHA256, TLS_AEGIS_256_SHA512,
 	TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384,
 	TLS_AES_128_CCM_SHA256, TLS_AES_128_CCM_8_SHA256,
 	TLS_CHACHA20_POLY1305_SHA256,
@@ -496,12 +502,17 @@ var cipherSuitesPreferenceOrderNoAES = []uint16{
 
 	// TLS 1.3
 	TLS_CHACHA20_POLY1305_SHA256,
+	TLS_AEGIS_128L_SHA256, TLS_AEGIS_256_SHA512,
 	TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384,
 	TLS_AES_128_CCM_SHA256, TLS_AES_128_CCM_8_SHA256,
 	TLS_SM4_GCM_SM3, TLS_SM4_CCM_SM3,
 }
 
 var extendedCipherSuites = map[uint16]bool{
+	// AEGIS
+	TLS_AEGIS_128L_SHA256: true,
+	TLS_AEGIS_256_SHA512:  true,
+
 	// SM4
 	TLS_SM4_GCM_SM3: true,
 	TLS_SM4_CCM_SM3: true,
@@ -660,7 +671,7 @@ func cipherARIA(key, iv []byte, isRead bool) any {
 	return cipher.NewCBCEncrypter(block, iv)
 }
 
-func cipherCAMELLIA(key, iv []byte, isRead bool) any {
+func cipherCamellia(key, iv []byte, isRead bool) any {
 	block, _ := camellia.New(key)
 	if isRead {
 		return cipher.NewCBCDecrypter(block, iv)
@@ -724,7 +735,9 @@ func (f *prefixNonceAEAD) Open(out, nonce, ciphertext, additionalData []byte) ([
 // xorNonceAEAD wraps an AEAD by XORing in a fixed pattern to the nonce
 // before each call.
 type xorNonceAEAD struct {
-	nonceMask [aeadNonceLength]byte
+	nonceMask []byte
+	nonce     []byte
+	mask      []byte
 	aead      cipher.AEAD
 }
 
@@ -734,26 +747,16 @@ func (f *xorNonceAEAD) explicitNonceLen() int { return 0 }
 
 func (f *xorNonceAEAD) Seal(out, nonce, plaintext, additionalData []byte) []byte {
 	for i, b := range nonce {
-		f.nonceMask[4+i] ^= b
+		f.mask[i] = f.nonceMask[i] ^ b
 	}
-	result := f.aead.Seal(out, f.nonceMask[:], plaintext, additionalData)
-	for i, b := range nonce {
-		f.nonceMask[4+i] ^= b
-	}
-
-	return result
+	return f.aead.Seal(out, f.nonce[:], plaintext, additionalData)
 }
 
 func (f *xorNonceAEAD) Open(out, nonce, ciphertext, additionalData []byte) ([]byte, error) {
 	for i, b := range nonce {
-		f.nonceMask[4+i] ^= b
+		f.mask[i] = f.nonceMask[i] ^ b
 	}
-	result, err := f.aead.Open(out, f.nonceMask[:], ciphertext, additionalData)
-	for i, b := range nonce {
-		f.nonceMask[4+i] ^= b
-	}
-
-	return result, err
+	return f.aead.Open(out, f.nonce[:], ciphertext, additionalData)
 }
 
 func aeadAESGCM(key, noncePrefix []byte) aead {
@@ -828,7 +831,7 @@ func aeadARIAGCM(key, noncePrefix []byte) aead {
 	return ret
 }
 
-func aeadCAMELLIAGCM(key, noncePrefix []byte) aead {
+func aeadCamelliaGCM(key, noncePrefix []byte) aead {
 	if len(noncePrefix) != noncePrefixLength {
 		panic("tls: internal error: wrong nonce length")
 	}
@@ -846,74 +849,6 @@ func aeadCAMELLIAGCM(key, noncePrefix []byte) aead {
 	return ret
 }
 
-func aeadAESGCMTLS13(key, nonceMask []byte) aead {
-	if len(nonceMask) != aeadNonceLength {
-		panic("tls: internal error: wrong nonce length")
-	}
-	aes, err := aes.NewCipher(key)
-	if err != nil {
-		panic(err)
-	}
-	aead, err := cipher.NewGCM(aes)
-	if err != nil {
-		panic(err)
-	}
-
-	ret := &xorNonceAEAD{aead: aead}
-	copy(ret.nonceMask[:], nonceMask)
-	return ret
-}
-
-func aeadChaCha20Poly1305(key, nonceMask []byte) aead {
-	if len(nonceMask) != aeadNonceLength {
-		panic("tls: internal error: wrong nonce length")
-	}
-	aead, err := chacha20poly1305.New(key)
-	if err != nil {
-		panic(err)
-	}
-
-	ret := &xorNonceAEAD{aead: aead}
-	copy(ret.nonceMask[:], nonceMask)
-	return ret
-}
-
-func aeadAESCCMTLS13(key, nonceMask []byte) aead {
-	if len(nonceMask) != aeadNonceLength {
-		panic("tls: internal error: wrong nonce length")
-	}
-	aes, err := aes.NewCipher(key)
-	if err != nil {
-		panic(err)
-	}
-	aead, err := ccm.NewCCM(aes)
-	if err != nil {
-		panic(err)
-	}
-
-	ret := &xorNonceAEAD{aead: aead}
-	copy(ret.nonceMask[:], nonceMask)
-	return ret
-}
-
-func aeadAESCCM8TLS13(key, nonceMask []byte) aead {
-	if len(nonceMask) != aeadNonceLength {
-		panic("tls: internal error: wrong nonce length")
-	}
-	aes, err := aes.NewCipher(key)
-	if err != nil {
-		panic(err)
-	}
-	aead, err := ccm.NewCCMWithTagSize(aes, 8)
-	if err != nil {
-		panic(err)
-	}
-
-	ret := &xorNonceAEAD{aead: aead}
-	copy(ret.nonceMask[:], nonceMask)
-	return ret
-}
-
 func aeadSM4GCMTLS13(key, nonceMask []byte) aead {
 	if len(nonceMask) != aeadNonceLength {
 		panic("tls: internal error: wrong nonce length")
@@ -927,8 +862,10 @@ func aeadSM4GCMTLS13(key, nonceMask []byte) aead {
 		panic(err)
 	}
 
-	ret := &xorNonceAEAD{aead: aead}
-	copy(ret.nonceMask[:], nonceMask)
+	ret := &xorNonceAEAD{aead: aead, nonce: make([]byte, aead.NonceSize())}
+	ret.nonceMask = nonceMask[4:12]
+	copy(ret.nonce[:4], nonceMask[:4])
+	ret.mask = ret.nonce[4:12]
 	return ret
 }
 
@@ -945,8 +882,102 @@ func aeadSM4CCMTLS13(key, nonceMask []byte) aead {
 		panic(err)
 	}
 
-	ret := &xorNonceAEAD{aead: aead}
-	copy(ret.nonceMask[:], nonceMask)
+	ret := &xorNonceAEAD{aead: aead, nonce: make([]byte, aead.NonceSize())}
+	ret.nonceMask = nonceMask[4:12]
+	copy(ret.nonce[:4], nonceMask[:4])
+	ret.mask = ret.nonce[4:12]
+	return ret
+}
+
+func aeadAESGCMTLS13(key, nonceMask []byte) aead {
+	if len(nonceMask) != aeadNonceLength {
+		panic("tls: internal error: wrong nonce length")
+	}
+	aes, err := aes.NewCipher(key)
+	if err != nil {
+		panic(err)
+	}
+	aead, err := cipher.NewGCM(aes)
+	if err != nil {
+		panic(err)
+	}
+
+	ret := &xorNonceAEAD{aead: aead, nonce: make([]byte, aead.NonceSize())}
+	ret.nonceMask = nonceMask[4:12]
+	copy(ret.nonce[:4], nonceMask[:4])
+	ret.mask = ret.nonce[4:12]
+	return ret
+}
+
+func aeadChaCha20Poly1305(key, nonceMask []byte) aead {
+	if len(nonceMask) != aeadNonceLength {
+		panic("tls: internal error: wrong nonce length")
+	}
+	aead, err := chacha20poly1305.New(key)
+	if err != nil {
+		panic(err)
+	}
+
+	ret := &xorNonceAEAD{aead: aead, nonce: make([]byte, aead.NonceSize())}
+	ret.nonceMask = nonceMask[4:12]
+	copy(ret.nonce[:4], nonceMask[:4])
+	ret.mask = ret.nonce[4:12]
+	return ret
+}
+
+func aeadAESCCMTLS13(key, nonceMask []byte) aead {
+	if len(nonceMask) != aeadNonceLength {
+		panic("tls: internal error: wrong nonce length")
+	}
+	aes, err := aes.NewCipher(key)
+	if err != nil {
+		panic(err)
+	}
+	aead, err := ccm.NewCCM(aes)
+	if err != nil {
+		panic(err)
+	}
+
+	ret := &xorNonceAEAD{aead: aead, nonce: make([]byte, aead.NonceSize())}
+	ret.nonceMask = nonceMask[4:12]
+	copy(ret.nonce[:4], nonceMask[:4])
+	ret.mask = ret.nonce[4:12]
+	return ret
+}
+
+func aeadAESCCM8TLS13(key, nonceMask []byte) aead {
+	if len(nonceMask) != aeadNonceLength {
+		panic("tls: internal error: wrong nonce length")
+	}
+	aes, err := aes.NewCipher(key)
+	if err != nil {
+		panic(err)
+	}
+	aead, err := ccm.NewCCMWithTagSize(aes, 8)
+	if err != nil {
+		panic(err)
+	}
+
+	ret := &xorNonceAEAD{aead: aead, nonce: make([]byte, aead.NonceSize())}
+	ret.nonceMask = nonceMask[4:12]
+	copy(ret.nonce[:4], nonceMask[:4])
+	ret.mask = ret.nonce[4:12]
+	return ret
+}
+
+func aeadAEGISTLS13(key, nonceMask []byte) aead {
+	if len(nonceMask) != aeadNonceLength {
+		panic("tls: internal error: wrong nonce length")
+	}
+	aead, err := aegis.New(key)
+	if err != nil {
+		panic(err)
+	}
+
+	ret := &xorNonceAEAD{aead: aead, nonce: make([]byte, aead.NonceSize())}
+	ret.nonceMask = nonceMask[4:12]
+	copy(ret.nonce[:4], nonceMask[:4])
+	ret.mask = ret.nonce[4:12]
 	return ret
 }
 
@@ -1105,13 +1136,15 @@ const (
 	TLS_ECDHE_ECDSA_WITH_CAMELLIA_256_GCM_SHA384  uint16 = 0xc087
 
 	// TLS 1.3 cipher suites.
+	TLS_SM4_GCM_SM3              uint16 = 0x00c6
+	TLS_SM4_CCM_SM3              uint16 = 0x00c7
 	TLS_AES_128_GCM_SHA256       uint16 = 0x1301
 	TLS_AES_256_GCM_SHA384       uint16 = 0x1302
 	TLS_CHACHA20_POLY1305_SHA256 uint16 = 0x1303
 	TLS_AES_128_CCM_SHA256       uint16 = 0x1304
 	TLS_AES_128_CCM_8_SHA256     uint16 = 0x1305
-	TLS_SM4_GCM_SM3              uint16 = 0x00c6
-	TLS_SM4_CCM_SM3              uint16 = 0x00c7
+	TLS_AEGIS_256_SHA512         uint16 = 0x1306
+	TLS_AEGIS_128L_SHA256        uint16 = 0x1307
 
 	// TLS_FALLBACK_SCSV isn't a standard cipher suite but an indicator
 	// that the client is doing version fallback. See RFC 7507.

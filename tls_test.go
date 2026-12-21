@@ -1747,50 +1747,54 @@ func TestCipherSuites(t *testing.T) {
 			aSuite13, bSuite13 := cipherSuiteTLS13ByID(a), cipherSuiteTLS13ByID(b)
 			switch {
 			case aSuite13 != nil && bSuite13 != nil: // Both TLS 1.3 cipher
-				// AES < ChaCha20
-				if strings.Contains(aName, "AES") && strings.Contains(bName, "CHACHA20") {
+				// * < SM4
+				switch {
+				case !strings.Contains(aName, "SM4") && strings.Contains(bName, "SM4"):
+					return -1
+				case strings.Contains(aName, "SM4") && !strings.Contains(bName, "SM4"):
+					return +1
+				}
+				// AEGIS/AES < ChaCha20
+				switch {
+				case (strings.Contains(aName, "AES") || strings.Contains(aName, "AEGIS")) && strings.Contains(bName, "CHACHA20"):
 					// negative for cipherSuitesPreferenceOrder
 					if i == 0 {
 						return -1
-					} else {
-						return +1
 					}
-				} else if strings.Contains(aName, "CHACHA20") && strings.Contains(bName, "AES") {
+					return +1
+				case strings.Contains(aName, "CHACHA20") && (strings.Contains(bName, "AES") || strings.Contains(bName, "AEGIS")):
 					// negative for cipherSuitesPreferenceOrderNoAES
 					if i != 0 {
 						return -1
-					} else {
-						return +1
 					}
-				}
-				// AES < SM4
-				if strings.Contains(aName, "AES") && strings.Contains(bName, "SM4") {
-					return -1
-				} else if strings.Contains(aName, "SM4") && strings.Contains(bName, "AES") {
 					return +1
 				}
-				// ChaCha20 < SM4
-				if strings.Contains(aName, "CHACHA20") && strings.Contains(bName, "SM4") {
+				// AEGIS < AES
+				switch {
+				case strings.Contains(aName, "AEGIS") && strings.Contains(bName, "AES"):
 					return -1
-				} else if strings.Contains(aName, "SM4") && strings.Contains(bName, "CHACHA20") {
+				case strings.Contains(aName, "AES") && strings.Contains(bName, "AEGIS"):
 					return +1
 				}
 				// AES-GCM < AES-CCM
-				if strings.Contains(aName, "GCM") && strings.Contains(bName, "CCM") {
+				switch {
+				case strings.Contains(aName, "GCM") && strings.Contains(bName, "CCM"):
 					return -1
-				} else if strings.Contains(aName, "CCM") && strings.Contains(bName, "GCM") {
+				case strings.Contains(aName, "CCM") && strings.Contains(bName, "GCM"):
 					return +1
 				}
-				// AES-128 < AES-256
-				if strings.Contains(aName, "AES_128") && strings.Contains(bName, "AES_256") {
+				// CCM < CCM-8
+				switch {
+				case (strings.Contains(aName, "_CCM_") && !strings.Contains(aName, "_CCM_8_")) && strings.Contains(bName, "_CCM_8_"):
 					return -1
-				} else if strings.Contains(aName, "AES_256") && strings.Contains(bName, "AES_128") {
+				case strings.Contains(aName, "_CCM_8_") && strings.Contains(bName, "_CCM_") && !strings.Contains(bName, "_CCM_8_"):
 					return +1
 				}
-				// AES-CCM < AES-CCM-8
-				if !strings.Contains(aName, "CCM_8") && strings.Contains(bName, "CCM_8") {
+				// *-128 < *-256
+				switch {
+				case strings.Contains(aName, "_128") && strings.Contains(bName, "_256"):
 					return -1
-				} else if strings.Contains(aName, "CCM_8") && !strings.Contains(bName, "CCM_8") {
+				case strings.Contains(aName, "_256") && strings.Contains(bName, "_128"):
 					return +1
 				}
 				t.Fatalf("two ciphersuites are equal by all criteria: %v and %v", aName, bName)
@@ -1801,102 +1805,114 @@ func TestCipherSuites(t *testing.T) {
 			case bSuite13 != nil: // bSuite13 is TLS 1.3 cipher, aSuite13 is TLS 1.2 cipher
 				// TLS 1.2 < TLS 1.3
 				return -1
-			default: // Both TLS 1.2 cipher
 			}
 
+			// Both TLS 1.2 cipher
 			aSuite, bSuite := cipherSuiteByID(a), cipherSuiteByID(b)
 			// * < RC4
-			if !strings.Contains(aName, "RC4") && strings.Contains(bName, "RC4") {
+			switch {
+			case !strings.Contains(aName, "RC4") && strings.Contains(bName, "RC4"):
 				return -1
-			} else if strings.Contains(aName, "RC4") && !strings.Contains(bName, "RC4") {
+			case strings.Contains(aName, "RC4") && !strings.Contains(bName, "RC4"):
 				return +1
 			}
 			// * < CBC_SHA384
-			if !strings.Contains(aName, "CBC_SHA384") && strings.Contains(bName, "CBC_SHA384") {
+			switch {
+			case !strings.Contains(aName, "CBC_SHA384") && strings.Contains(bName, "CBC_SHA384"):
 				return -1
-			} else if strings.Contains(aName, "CBC_SHA384") && !strings.Contains(bName, "CBC_SHA384") {
+			case strings.Contains(aName, "CBC_SHA384") && !strings.Contains(bName, "CBC_SHA384"):
 				return +1
 			}
 			// * < CBC_SHA256
-			if !strings.Contains(aName, "CBC_SHA256") && strings.Contains(bName, "CBC_SHA256") {
+			switch {
+			case !strings.Contains(aName, "CBC_SHA256") && strings.Contains(bName, "CBC_SHA256"):
 				return -1
-			} else if strings.Contains(aName, "CBC_SHA256") && !strings.Contains(bName, "CBC_SHA256") {
+			case strings.Contains(aName, "CBC_SHA256") && !strings.Contains(bName, "CBC_SHA256"):
 				return +1
 			}
 			// * < 3DES
-			if !strings.Contains(aName, "3DES") && strings.Contains(bName, "3DES") {
+			switch {
+			case !strings.Contains(aName, "3DES") && strings.Contains(bName, "3DES"):
 				return -1
-			} else if strings.Contains(aName, "3DES") && !strings.Contains(bName, "3DES") {
+			case strings.Contains(aName, "3DES") && !strings.Contains(bName, "3DES"):
 				return +1
 			}
 			// ECDHE < *
-			if aSuite.flags&suiteECDHE != 0 && bSuite.flags&suiteECDHE == 0 {
+			switch {
+			case aSuite.flags&suiteECDHE != 0 && bSuite.flags&suiteECDHE == 0:
 				return -1
-			} else if aSuite.flags&suiteECDHE == 0 && bSuite.flags&suiteECDHE != 0 {
+			case aSuite.flags&suiteECDHE == 0 && bSuite.flags&suiteECDHE != 0:
 				return +1
 			}
 			// AEAD < CBC
-			if aSuite.aead != nil && bSuite.aead == nil {
+			switch {
+			case aSuite.aead != nil && bSuite.aead == nil:
 				return -1
-			} else if aSuite.aead == nil && bSuite.aead != nil {
+			case aSuite.aead == nil && bSuite.aead != nil:
 				return +1
 			}
 			// AES < ChaCha20
-			if strings.Contains(aName, "AES") && strings.Contains(bName, "CHACHA20") {
+			switch {
+			case strings.Contains(aName, "AES") && strings.Contains(bName, "CHACHA20"):
 				// negative for cipherSuitesPreferenceOrder
 				if i == 0 {
 					return -1
-				} else {
-					return +1
 				}
-			} else if strings.Contains(aName, "CHACHA20") && strings.Contains(bName, "AES") {
+				return +1
+			case strings.Contains(aName, "CHACHA20") && strings.Contains(bName, "AES"):
 				// negative for cipherSuitesPreferenceOrderNoAES
 				if i != 0 {
 					return -1
-				} else {
-					return +1
 				}
+				return +1
 			}
 			// AES/ChaCha20 < ARIA
-			if (strings.Contains(aName, "AES") || strings.Contains(aName, "CHACHA20")) && strings.Contains(bName, "ARIA") {
+			switch {
+			case (strings.Contains(aName, "AES") || strings.Contains(aName, "CHACHA20")) && strings.Contains(bName, "ARIA"):
 				return -1
-			} else if strings.Contains(aName, "ARIA") && (strings.Contains(bName, "AES") || strings.Contains(bName, "CHACHA20")) {
+			case strings.Contains(aName, "ARIA") && (strings.Contains(bName, "AES") || strings.Contains(bName, "CHACHA20")):
 				return +1
 			}
 			// ARIA < CAMELLIA
-			if strings.Contains(aName, "ARIA") && strings.Contains(bName, "CAMELLIA") {
+			switch {
+			case strings.Contains(aName, "ARIA") && strings.Contains(bName, "CAMELLIA"):
 				return -1
-			} else if strings.Contains(aName, "CAMELLIA") && strings.Contains(bName, "ARIA") {
+			case strings.Contains(aName, "CAMELLIA") && strings.Contains(bName, "ARIA"):
 				return +1
 			}
 			// GCM < CCM
-			if strings.Contains(aName, "GCM") && strings.Contains(bName, "CCM") {
+			switch {
+			case strings.Contains(aName, "GCM") && strings.Contains(bName, "CCM"):
 				return -1
-			} else if strings.Contains(aName, "CCM") && strings.Contains(bName, "GCM") {
+			case strings.Contains(aName, "CCM") && strings.Contains(bName, "GCM"):
 				return +1
 			}
 			// *-128 < *-256
-			if strings.Contains(aName, "_128_") && strings.Contains(bName, "_256_") {
+			switch {
+			case strings.Contains(aName, "_128_") && strings.Contains(bName, "_256_"):
 				return -1
-			} else if strings.Contains(aName, "_256_") && strings.Contains(bName, "_128_") {
+			case strings.Contains(aName, "_256_") && strings.Contains(bName, "_128_"):
 				return +1
 			}
-			// AES-CCM < AES-CCM-8
-			if !strings.Contains(aName, "CCM_8") && strings.Contains(bName, "CCM_8") {
+			// CCM < CCM-8
+			switch {
+			case (strings.Contains(aName, "_CCM_") && !strings.Contains(aName, "_CCM_8_")) && strings.Contains(bName, "_CCM_8_"):
 				return -1
-			} else if strings.Contains(aName, "CCM_8") && !strings.Contains(bName, "CCM_8") {
+			case strings.Contains(aName, "_CCM_8_") && strings.Contains(bName, "_CCM_") && !strings.Contains(bName, "_CCM_8_"):
 				return +1
 			}
 			// ECDSA < RSA
-			if aSuite.flags&suiteECSign != 0 && bSuite.flags&suiteECSign == 0 {
+			switch {
+			case aSuite.flags&suiteECSign != 0 && bSuite.flags&suiteECSign == 0:
 				return -1
-			} else if aSuite.flags&suiteECSign == 0 && bSuite.flags&suiteECSign != 0 {
+			case aSuite.flags&suiteECSign == 0 && bSuite.flags&suiteECSign != 0:
 				return +1
 			}
 			// * < SHA384
-			if aSuite.flags&suiteSHA384 == 0 && bSuite.flags&suiteSHA384 != 0 {
+			switch {
+			case aSuite.flags&suiteSHA384 == 0 && bSuite.flags&suiteSHA384 != 0:
 				return -1
-			} else if aSuite.flags&suiteSHA384 != 0 && bSuite.flags&suiteSHA384 == 0 {
+			case aSuite.flags&suiteSHA384 != 0 && bSuite.flags&suiteSHA384 == 0:
 				return +1
 			}
 			t.Fatalf("two ciphersuites are equal by all criteria: %v and %v", aName, bName)

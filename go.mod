@@ -7,6 +7,7 @@ require (
 	github.com/blang/semver/v4 v4.0.0
 	github.com/dgryski/go-camellia v0.0.0-20191119043421-69a8a13fb23d
 	github.com/emmansun/gmsm v0.45.6
+	github.com/ericlagergren/aegis v0.0.0-20250325060835-cd0defd64358
 	github.com/klauspost/compress v1.21.0
 	github.com/molecule-man/go-brrr v1.3.1
 	github.com/pmorjan/kmod v1.1.1
@@ -18,3 +19,5 @@ require (
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
 )
+
+require github.com/ericlagergren/subtle v0.0.0-20220507045147-890d697da010 // indirect
