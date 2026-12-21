@@ -1796,15 +1796,8 @@ func (c *Conn) Read(b []byte) (int, error) {
 	return n, nil
 }
 
-// writeTo reads data from the connection and directly write to writer.
-func (c *Conn) writeTo(w io.Writer) (int64, error) {
-	if err := c.Handshake(); err != nil {
-		return 0, err
-	}
-
-	c.in.Lock()
-	defer c.in.Unlock()
-
+// writeToLocked reads data from the connection and directly write to writer.
+func (c *Conn) writeToLocked(w io.Writer) (int64, error) {
 	var written int64
 	for {
 		n, err := c.input.WriteTo(w)

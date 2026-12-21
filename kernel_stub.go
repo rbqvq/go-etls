@@ -33,5 +33,12 @@ func (c *Conn) writeKernelRecord(typ recordType, data []byte) (n int, err error)
 }
 
 func (c *Conn) WriteTo(w io.Writer) (int64, error) {
-	return c.writeTo(w)
+	if err := c.Handshake(); err != nil {
+		return 0, err
+	}
+
+	c.in.Lock()
+	defer c.in.Unlock()
+
+	return c.writeToLocked(w)
 }

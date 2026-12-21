@@ -122,10 +122,6 @@ func (c *Conn) setup() error {
 		return nil
 	}
 
-	if c.in.usingKernel() || c.out.usingKernel() {
-		return errors.New("tls: internal error: kernel does not support renegotiation")
-	}
-
 	{
 		conn, ok := c.conn.(*net.TCPConn)
 		if !ok {
@@ -325,7 +321,7 @@ func (c *Conn) ReadFrom(r io.Reader) (int64, error) {
 // Record type are discarded on read calls instead of returning an error like on Linux.
 // This can cause control and data messages to be mixed up.
 func (c *Conn) WriteTo(w io.Writer) (int64, error) {
-	return c.writeTo(w)
+	return c.writeToLocked(w)
 }
 
 //go:linkname recvmsg golang.org/x/sys/unix.recvmsg

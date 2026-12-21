@@ -438,10 +438,7 @@ func (c *Conn) WriteTo(w io.Writer) (int64, error) {
 	}
 
 	if !c.in.usingKernel() {
-		c.in.Unlock()
-		n, err := c.writeTo(w)
-		c.in.Lock()
-		return n, err
+		return c.writeToLocked(w)
 	}
 
 	var written int64
