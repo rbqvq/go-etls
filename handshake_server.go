@@ -577,6 +577,11 @@ func (hs *serverHandshakeState) doResumeHandshake() error {
 	// secret and it's potentially encrypted with the same key, to help the
 	// client avoid cross-connection tracking from a network observer.
 	hs.hello.ticketSupported = true
+	// Encrypt-then-MAC is only supported for CBC suites, so we disable it if the
+	// resumed session is using a non-CBC suite.
+	if hs.suite.flags&suiteCBC == 0 {
+		hs.hello.encryptThenMAC = false
+	}
 	// We send the supportedPoints if using ECDHE, even though we don't send a ServerKeyExchange message.
 	if hs.suite.flags&suiteECDHE != 0 && len(hs.clientHello.supportedPoints) > 0 {
 		// Although omitting the ec_point_formats extension is permitted, some
@@ -618,6 +623,12 @@ func (hs *serverHandshakeState) doFullHandshake() error {
 		// Per RFC 4492, section 5.1.2, implementations MUST support the
 		// uncompressed point format. See golang.org/issue/31943.
 		hs.hello.supportedPoints = []uint8{pointFormatUncompressed}
+	}
+
+	if hs.suite.flags&suiteCBC == 0 {
+		// Encrypt-then-MAC is only supported for CBC suites, so we disable it if the
+		// resumed session is using a non-CBC suite.
+		hs.hello.encryptThenMAC = false
 	}
 
 	hs.hello.ticketSupported = hs.clientHello.ticketSupported && !c.config.SessionTicketsDisabled

@@ -1054,8 +1054,9 @@ func (hs *clientHandshakeState) establishKeys() error {
 		maxRecvLimit = hs.hello.recordSizeLimit
 		maxSentLimit = hs.serverHello.recordSizeLimit
 	}
-	c.in.prepareCipherSpec(c.vers, serverCipher, serverHash, serverKey, serverIV, serverMAC, hs.serverHello.encryptThenMAC, maxRecvLimit)
-	c.out.prepareCipherSpec(c.vers, clientCipher, clientHash, clientKey, clientIV, clientMAC, hs.serverHello.encryptThenMAC, maxSentLimit)
+	encryptThenMAC := hs.serverHello.encryptThenMAC && hs.suite.flags&suiteCBC != 0
+	c.in.prepareCipherSpec(c.vers, serverCipher, serverHash, serverKey, serverIV, serverMAC, encryptThenMAC, maxRecvLimit)
+	c.out.prepareCipherSpec(c.vers, clientCipher, clientHash, clientKey, clientIV, clientMAC, encryptThenMAC, maxSentLimit)
 	return nil
 }
 
