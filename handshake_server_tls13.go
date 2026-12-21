@@ -495,7 +495,7 @@ func (hs *serverHandshakeStateTLS13) checkForResumption() error {
 			return err
 		}
 		earlyTrafficSecret := hs.earlySecret.ClientEarlyTrafficSecret(transcript)
-		err = c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelEarly, earlyTrafficSecret, maxPlaintextTLS13, false)
+		err = c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelEarly, earlyTrafficSecret, maxPlaintextTLS13)
 		if err != nil {
 			return err
 		}
@@ -514,7 +514,7 @@ func (hs *serverHandshakeStateTLS13) checkForResumption() error {
 func (hs *serverHandshakeStateTLS13) doFullHandshake() error {
 	c := hs.c
 
-	if err := c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, hs.clientHandshakeSecret, hs.maxRecvLimit, false); err != nil {
+	if err := c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, hs.clientHandshakeSecret, hs.maxRecvLimit); err != nil {
 		return err
 	}
 
@@ -541,7 +541,7 @@ func (hs *serverHandshakeStateTLS13) doFullHandshake() error {
 func (hs *serverHandshakeStateTLS13) doEarlyHandshake() error {
 	c := hs.c
 
-	if err := c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, hs.clientHandshakeSecret, hs.maxRecvLimit, false); err != nil {
+	if err := c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelHandshake, hs.clientHandshakeSecret, hs.maxRecvLimit); err != nil {
 		return err
 	}
 
@@ -1577,7 +1577,7 @@ func (hs *serverHandshakeStateTLS13) readClientFinished() error {
 		return errors.New("tls: invalid client finished hash")
 	}
 
-	if err := c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelApplication, hs.trafficSecret, hs.maxRecvLimit, false); err != nil {
+	if err := c.setReadTrafficSecret(hs.suite, QUICEncryptionLevelApplication, hs.trafficSecret, hs.maxRecvLimit); err != nil {
 		return err
 	}
 

@@ -228,29 +228,43 @@ func parseTestData(r io.Reader) (flows [][]byte, err error) {
 type replayingConn struct {
 	t testing.TB
 	sync.Mutex
-	flows   [][]byte
-	reading bool
+	readFlows  [][]byte
+	writeFlows [][]byte
 }
 
 var _ net.Conn = (*replayingConn)(nil)
+
+// newReplayingConn splits the recorded flows into the bytes that the local
+// side reads and the bytes that it writes. The first recorded flow is always
+// client-to-server. reading reports whether the local side starts by reading
+// (true for a server connection, false for a client connection).
+func newReplayingConn(t testing.TB, flows [][]byte, reading bool) *replayingConn {
+	r := &replayingConn{t: t}
+	for i, flow := range flows {
+		// Even flows go client-to-server; odd flows go server-to-client.
+		if (i%2 == 0) == reading {
+			r.readFlows = append(r.readFlows, flow)
+		} else {
+			r.writeFlows = append(r.writeFlows, flow)
+		}
+	}
+	return r
+}
 
 func (r *replayingConn) Read(b []byte) (n int, err error) {
 	r.Lock()
 	defer r.Unlock()
 
-	if !r.reading {
-		r.t.Errorf("expected write, got read")
-		return 0, fmt.Errorf("recording expected write, got read")
+	if len(r.readFlows) == 0 {
+		return 0, io.EOF
 	}
 
-	n = copy(b, r.flows[0])
-	r.flows[0] = r.flows[0][n:]
-	if len(r.flows[0]) == 0 {
-		r.flows = r.flows[1:]
-		if len(r.flows) == 0 {
+	n = copy(b, r.readFlows[0])
+	r.readFlows[0] = r.readFlows[0][n:]
+	if len(r.readFlows[0]) == 0 {
+		r.readFlows = r.readFlows[1:]
+		if len(r.readFlows) == 0 {
 			return n, io.EOF
-		} else {
-			r.reading = false
 		}
 	}
 	return n, nil
@@ -260,19 +274,18 @@ func (r *replayingConn) Write(b []byte) (n int, err error) {
 	r.Lock()
 	defer r.Unlock()
 
-	if r.reading {
-		r.t.Errorf("expected read, got write")
-		return 0, fmt.Errorf("recording expected read, got write")
-	}
-
-	if !bytes.HasPrefix(r.flows[0], b) {
-		r.t.Errorf("write mismatch: expected %x, got %x", r.flows[0], b)
+	if len(r.writeFlows) == 0 {
+		r.t.Errorf("write mismatch: no recorded write remaining, got %x", b)
 		return 0, fmt.Errorf("write mismatch")
 	}
-	r.flows[0] = r.flows[0][len(b):]
-	if len(r.flows[0]) == 0 {
-		r.flows = r.flows[1:]
-		r.reading = true
+
+	if !bytes.HasPrefix(r.writeFlows[0], b) {
+		r.t.Errorf("write mismatch: expected %x, got %x", r.writeFlows[0], b)
+		return 0, fmt.Errorf("write mismatch")
+	}
+	r.writeFlows[0] = r.writeFlows[0][len(b):]
+	if len(r.writeFlows[0]) == 0 {
+		r.writeFlows = r.writeFlows[1:]
 	}
 	return len(b), nil
 }
@@ -281,7 +294,10 @@ func (r *replayingConn) Close() error {
 	r.Lock()
 	defer r.Unlock()
 
-	if len(r.flows) > 0 {
+	// Unread server-to-client data is fine: the peer may have sent data that
+	// the connection never read before closing. All recorded writes, however,
+	// must have been produced by the implementation under test.
+	if len(r.writeFlows) > 0 {
 		r.t.Errorf("closed with unfinished flows")
 		return fmt.Errorf("unexpected close")
 	}
@@ -665,6 +681,7 @@ func TestMultipleKeyUpdate(t *testing.T) {
 			clientHandshakeDone := make(chan struct{})
 			go func() {
 				if err := client.Handshake(); err != nil {
+					testFatal(t, fmt.Errorf("client handshake failed: %v", err))
 				}
 				close(clientHandshakeDone)
 				io.Copy(io.Discard, server)

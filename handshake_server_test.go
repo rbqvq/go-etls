@@ -692,7 +692,7 @@ func (test *serverTest) run(t *testing.T, write bool) {
 		if err != nil {
 			t.Fatalf("Failed to load data from %s", test.dataPath())
 		}
-		serverConn = &replayingConn{t: t, flows: flows, reading: true}
+		serverConn = newReplayingConn(t, flows, true)
 	}
 	config := test.config
 	if config == nil {
@@ -1466,7 +1466,7 @@ func benchmarkHandshakeServer(b *testing.B, version uint16, cipherSuite uint16, 
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		replay := &replayingConn{t: b, flows: slices.Clone(flows), reading: true}
+		replay := newReplayingConn(b, slices.Clone(flows), true)
 		server := Server(replay, config)
 		if err := server.Handshake(); err != nil {
 			b.Fatalf("handshake failed: %v", err)

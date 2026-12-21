@@ -87,7 +87,7 @@ type Conn struct {
 	// channel-binding value.
 	clientFinishedIsFirst bool
 
-	// closeNotifyLock protects SetWriteDeadline and closeNotify.
+	// closeNotifyLock protects SetWriteDeadline, closeNotify, sendAlert.
 	closeNotifyLock sync.Mutex
 	// closeNotifyErr is any error from sending the alertCloseNotify record.
 	closeNotifyErr error
@@ -132,13 +132,13 @@ type Conn struct {
 	// uselessRecordCount counts the number of consecutive non-advancing records
 	// received by Conn.readRecord.
 	uselessRecordCount UselessRecordCount
-	changedCipherTLS13 bool
-	ccsPlaintextTLS13  bool // Indicates whether the changeCipherSpec is plain text.
+	cipherChangedTLS13 bool
+	plaintextCCSTLS13  bool // Indicates whether the changeCipherSpec is plain text.
 
 	// earlyHandshakeState is the state of the early handshake.
 	earlyHandshakeState earlyHandshakeState
 
-	// kernel tls
+	// kernel offloading
 	rawConn  syscall.RawConn
 	platform platform
 
@@ -309,10 +309,13 @@ func (hc *halfConn) setTrafficSecret(suite *cipherSuiteTLS13, level QUICEncrypti
 	hc.key, hc.iv = suite.trafficKey(secret)
 	clear(hc.seq[:])
 
-	if hc.usingKernel() {
-		return
+	aead := suite.aead(hc.key, hc.iv)
+	switch cipher := hc.cipher.(type) {
+	case *cipherKernel:
+		cipher.Update(aead)
+	default:
+		hc.cipher = aead
 	}
-	hc.cipher = suite.aead(hc.key, hc.iv)
 }
 
 // incSeq increments the sequence number.
@@ -480,9 +483,6 @@ func (hc *halfConn) decrypt(record []byte) ([]byte, recordType, error) {
 			if explicitNonceLen > 0 {
 				c.SetIV(payload[:explicitNonceLen])
 				payload = payload[explicitNonceLen:]
-				// We don't update iv because kernel not supported TLS 1.0 CBC RX
-				// } else {
-				// 	copy(hc.iv, payload[len(payload)-blockSize:])
 			}
 			c.CryptBlocks(payload, payload)
 			// In a limited attempt to protect against CBC padding oracles like
@@ -589,9 +589,6 @@ func (hc *halfConn) decryptETM(record []byte) ([]byte, recordType, error) {
 	if explicitNonceLen > 0 {
 		c.SetIV(payload[:explicitNonceLen])
 		payload = payload[explicitNonceLen:]
-		// We don't update iv because kernel not supported RFC7366 Encrypt-then-MAC
-		// } else {
-		// 	copy(hc.iv, payload[len(payload)-blockSize:])
 	}
 
 	c.CryptBlocks(payload, payload)
@@ -722,6 +719,7 @@ func (hc *halfConn) encrypt(record, payload []byte, rand io.Reader) ([]byte, err
 		}
 		c.CryptBlocks(dst, dst)
 		if len(explicitNonce) == 0 {
+			// save IV for kernel TLS.
 			copy(hc.iv, dst[len(dst)-blockSize:])
 		}
 	default:
@@ -769,10 +767,6 @@ func (hc *halfConn) encryptETM(record, payload []byte, rand io.Reader) ([]byte, 
 		c.SetIV(explicitNonce)
 	}
 	c.CryptBlocks(dst, dst)
-	// We don't update iv because kernel not supported RFC7366 Encrypt-then-MAC
-	// if len(explicitNonce) == 0 {
-	// 	copy(hc.iv, dst[encryptedLen-blockSize:encryptedLen])
-	// }
 
 	// Update length to include nonce and any block padding needed.
 	n := len(record) - recordHeaderLen
@@ -959,10 +953,10 @@ func (c *Conn) readRecordOrCCS(expectChangeCipherSpec bool) error {
 
 	case recordTypeChangeCipherSpec:
 		behavior := c.config.behavior()
-		if behavior.ChangeCipherSpec.RejectPlaintextAfterEncrypted && c.changedCipherTLS13 && c.ccsPlaintextTLS13 {
+		if behavior.ChangeCipherSpec.RejectPlaintextAfterEncrypted && c.cipherChangedTLS13 && c.plaintextCCSTLS13 {
 			return c.in.setErrorLocked(c.sendAlert(alertBadRecordMAC))
 		}
-		if behavior.ChangeCipherSpec.RejectAfterEncrypted && c.changedCipherTLS13 {
+		if behavior.ChangeCipherSpec.RejectAfterEncrypted && c.cipherChangedTLS13 {
 			return c.in.setErrorLocked(c.sendAlert(alertUnexpectedMessage))
 		}
 
@@ -1093,8 +1087,8 @@ func (c *Conn) readRawRecord(handshakeComplete bool) (typ recordType, data []byt
 		// the initial hello (RFC 8446 Section 5.1).
 		expectedVers = VersionTLS12
 
-		c.changedCipherTLS13 = c.changedCipherTLS13 || typ == recordTypeApplicationData
-		c.ccsPlaintextTLS13 = typ == recordTypeChangeCipherSpec
+		c.cipherChangedTLS13 = c.cipherChangedTLS13 || typ == recordTypeApplicationData
+		c.plaintextCCSTLS13 = typ == recordTypeChangeCipherSpec
 	}
 	n := int(hdr[3])<<8 | int(hdr[4])
 	if c.haveVers && vers != expectedVers {
@@ -1172,17 +1166,52 @@ sendAlert:
 	return 0, nil, c.in.setErrorLocked(errors.New("tls: too many ignored records"))
 }
 
+// readFromUntilHandshake is a special case of readFromUntil used during the
+// handshake. It reads exactly n bytes without reading ahead past the current
+// record boundary, so that after the handshake completes and kernel TLS is set
+// up, any remaining records are still in the kernel socket queue and can be
+// decrypted by the kernel.
+func (c *Conn) readFromUntilHandshake(r io.Reader, n int) error {
+	needs := n - c.rawInput.Len()
+	// ReadFrom mechanism to avoid allocations, but we've hoisted this
+	// loop for performance. We really should use our own heuristic here
+	// for how much to read ahead.
+	c.rawInput.Grow(needs)
+	for {
+		buf := c.rawInput.AvailableBuffer()[:needs]
+		n, err := r.Read(buf)
+		// This write is just to update the internal state of the
+		// rawInput bytes.Buffer. It cannot fail.
+		c.rawInput.Write(buf[:n])
+		needs -= n
+		if needs <= 0 {
+			if err == io.EOF {
+				err = nil
+			}
+			return err
+		}
+		if err == io.EOF {
+			return io.ErrUnexpectedEOF
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
 // readFromUntil reads from r into c.rawInput until c.rawInput contains
 // at least n bytes or else returns an error.
 func (c *Conn) readFromUntil(r io.Reader, n int) error {
 	if c.rawInput.Len() >= n {
 		return nil
 	}
+
+	// If the handshake is not complete, we need to use a special read function.
+	if !c.isHandshakeComplete.Load() {
+		return c.readFromUntilHandshake(r, n)
+	}
+
 	needs := n - c.rawInput.Len()
-	// There might be extra input waiting on the wire. Make a best effort
-	// attempt to fetch it so that it can be used in (*Conn).Read to
-	// "predict" closeNotify alerts.
-	// TODO(dmo): we use bytes.MinRead here because we used the buffer
 	// ReadFrom mechanism to avoid allocations, but we've hoisted this
 	// loop for performance. We really should use our own heuristic here
 	// for how much to read ahead.
@@ -1234,8 +1263,40 @@ func (c *Conn) sendAlertLocked(err alert) error {
 
 // sendAlert sends a TLS alert message.
 func (c *Conn) sendAlert(err alert) error {
-	c.out.Lock()
+	// Use lock-free usingKernel() is okay here.
+	// Kernel-provided TLS don't support renegotiation.
+	if !c.out.usingKernel() {
+		c.out.Lock()
+		defer c.out.Unlock()
+		return c.sendAlertLocked(err)
+	}
+
+	if c.out.TryLock() {
+		defer c.out.Unlock()
+		return c.sendAlertLocked(err)
+	}
+
+	c.closeNotifyLock.Lock()
+	defer c.closeNotifyLock.Unlock()
+
+	if c.closeNotifySent {
+		return err
+	}
+
+	// let in-flight writes (includes splice/sendfile) exit immediately
+	c.conn.SetWriteDeadline(time.Now())
+
+	// try again if write routine exited.
+	if !c.out.TryLock() {
+		// If we can't get the lock, it means that the ReadFrom goroutine is waiting on an io.Reader
+		// So directly return the error to avoid blocking the read.
+		return err
+	}
 	defer c.out.Unlock()
+
+	// clear the write deadline for future writes
+	c.conn.SetWriteDeadline(time.Time{})
+
 	return c.sendAlertLocked(err)
 }
 
@@ -1363,10 +1424,6 @@ func (c *Conn) writeRecordLocked(typ recordType, data []byte) (int, error) {
 		return len(data), nil
 	}
 
-	if len(data) == 0 {
-		return 0, nil
-	}
-
 	if c.out.usingKernel() {
 		return c.writeKernelRecord(typ, data)
 	}
@@ -1384,7 +1441,7 @@ func (c *Conn) writeRecordLocked(typ recordType, data []byte) (int, error) {
 	}()
 
 	var n int
-	for len(data) > 0 {
+	for {
 		m := len(data)
 		if maxPayload := c.maxPayloadSizeForWrite(typ); m > maxPayload {
 			m = maxPayload
@@ -1418,6 +1475,10 @@ func (c *Conn) writeRecordLocked(typ recordType, data []byte) (int, error) {
 		}
 		n += m
 		data = data[m:]
+
+		if len(data) <= 0 {
+			break
+		}
 	}
 
 	if typ == recordTypeChangeCipherSpec && c.vers != VersionTLS13 {
@@ -1427,6 +1488,35 @@ func (c *Conn) writeRecordLocked(typ recordType, data []byte) (int, error) {
 	}
 
 	return n, nil
+}
+
+// TLS 1.0 is susceptible to a chosen-plaintext
+// attack when using block mode ciphers due to predictable IVs.
+// This can be prevented by splitting each Application Data
+// record into two records, effectively randomizing the IV.
+//
+// https://www.openssl.org/~bodo/tls-cbc.txt
+// https://bugzilla.mozilla.org/show_bug.cgi?id=665814
+// https://www.imperialviolet.org/2012/01/15/beastfollowup.html
+func (c *Conn) randomizeIV() error {
+	if c.vers != VersionTLS10 {
+		return nil
+	}
+
+	cipher := c.out.cipher
+	if cipherKernel, ok := cipher.(*cipherKernel); ok {
+		cipher = cipherKernel.Unwrap()
+	}
+	if _, ok := cipher.(cbcMode); !ok {
+		return nil
+	}
+
+	_, err := c.writeRecordLocked(recordTypeApplicationData, nil)
+	if err != nil {
+		return c.out.setErrorLocked(err)
+	}
+
+	return nil
 }
 
 // writeHandshakeRecord writes a handshake message to the connection and updates
@@ -1602,28 +1692,20 @@ func (c *Conn) Write(b []byte) (int, error) {
 		return 0, errShutdown
 	}
 
-	// TLS 1.0 is susceptible to a chosen-plaintext
-	// attack when using block mode ciphers due to predictable IVs.
-	// This can be prevented by splitting each Application Data
-	// record into two records, effectively randomizing the IV.
-	//
-	// https://www.openssl.org/~bodo/tls-cbc.txt
-	// https://bugzilla.mozilla.org/show_bug.cgi?id=665814
-	// https://www.imperialviolet.org/2012/01/15/beastfollowup.html
+	if len(b) == 0 {
+		return 0, nil
+	}
 
-	var m int
-	if len(b) > 1 && c.vers == VersionTLS10 {
-		if _, ok := c.out.cipher.(cipher.BlockMode); ok {
-			n, err := c.writeRecordLocked(recordTypeApplicationData, b[:1])
-			if err != nil {
-				return n, c.out.setErrorLocked(err)
-			}
-			m, b = 1, b[1:]
-		}
+	if err := c.randomizeIV(); err != nil {
+		return 0, err
 	}
 
 	n, err := c.writeRecordLocked(recordTypeApplicationData, b)
-	return n + m, c.out.setErrorLocked(err)
+	if err != nil {
+		return n, c.out.setErrorLocked(err)
+	}
+
+	return n, nil
 }
 
 // handleRenegotiation processes a HelloRequest handshake message.
@@ -1669,7 +1751,7 @@ func (c *Conn) handleRenegotiation() error {
 
 	if c.rawConn != nil {
 		c.sendAlert(alertNoRenegotiation)
-		return errors.New("tls: internal error: kernel does not support renegotiation")
+		return errors.New("tls: internal error: kernel offloading does not support renegotiation")
 	}
 
 	c.handshakeMutex.Lock()
@@ -1717,6 +1799,59 @@ func (c *Conn) handlePostHandshakeMessage() error {
 	return fmt.Errorf("tls: received unexpected handshake message of type %T", msg)
 }
 
+func (c *Conn) sendKeyUpdate(updateRequested bool) error {
+	if !c.isHandshakeComplete.Load() {
+		return nil
+	}
+
+	if c.vers != VersionTLS13 {
+		return nil
+	}
+
+	cipherSuite := cipherSuiteTLS13ByID(c.cipherSuite)
+	if cipherSuite == nil {
+		return nil
+	}
+
+	if err := c.keyUpdate(); err != nil {
+		return nil
+	}
+
+	switch {
+	case c.out.usingKernel():
+		// Use lock-free usingKernel() here is okay, TLS 1.3 don't have renegotiation.
+
+		// c.out MAY locked by ReadFrom, so we try to lock it and return if we can't.
+		// If we can't lock it, we return immediately to avoid blocking any future Read.
+		if !c.out.TryLock() {
+			return nil
+		}
+	default:
+		c.out.Lock()
+	}
+	defer c.out.Unlock()
+
+	msg := &keyUpdateMsg{updateRequested}
+	msgBytes, err := msg.marshal()
+	if err != nil {
+		return err
+	}
+	_, err = c.writeRecordLocked(recordTypeHandshake, msgBytes)
+	if err != nil {
+		// Surface the error at the next write.
+		c.out.setErrorLocked(err)
+		return nil
+	}
+
+	newSecret := cipherSuite.nextTrafficSecret(c.out.trafficSecret)
+	c.setWriteTrafficSecret(cipherSuite, QUICEncryptionLevelInitial, newSecret, c.out.limit)
+
+	if err = c.keyUpdateTX(); err != nil {
+		return c.out.setErrorLocked(fmt.Errorf("tls: keyUpdateTX failed: %w", err))
+	}
+	return nil
+}
+
 func (c *Conn) handleKeyUpdate(keyUpdate *keyUpdateMsg) error {
 	if c.quic != nil {
 		c.sendAlert(alertUnexpectedMessage)
@@ -1733,50 +1868,29 @@ func (c *Conn) handleKeyUpdate(keyUpdate *keyUpdateMsg) error {
 		return c.in.setErrorLocked(c.sendAlert(alertInternalError))
 	}
 
+	if err := c.keyUpdate(); err != nil {
+		c.sendAlert(alertInternalError)
+		return c.in.setErrorLocked(err)
+	}
+
 	if keyUpdate.updateRequested {
-		// TODO: while ReadFrom is in progress, c.out is holded by ioCopy.
-		c.out.Lock()
-		defer c.out.Unlock()
-
-		resetup, err := c.resetupTX()
-		if err != nil {
-			c.sendAlertLocked(alertInternalError)
-			return c.out.setErrorLocked(fmt.Errorf("tls: resetupTX failed: %w", err))
-		}
-
-		msg := &keyUpdateMsg{}
-		msgBytes, err := msg.marshal()
-		if err != nil {
-			return err
-		}
-		_, err = c.writeRecordLocked(recordTypeHandshake, msgBytes)
-		if err != nil {
-			// Surface the error at the next write.
-			c.out.setErrorLocked(err)
-			return nil
-		}
-
-		newSecret := cipherSuite.nextTrafficSecret(c.out.trafficSecret)
-		c.setWriteTrafficSecret(cipherSuite, QUICEncryptionLevelInitial, newSecret, c.out.limit)
-
-		err = resetup()
-		if err != nil {
-			return c.out.setErrorLocked(fmt.Errorf("tls: resetupTX failed: %w", err))
+		if err := c.sendKeyUpdate(false); err != nil {
+			c.sendAlert(alertInternalError)
+			return c.in.setErrorLocked(err)
 		}
 	}
 
 	newSecret := cipherSuite.nextTrafficSecret(c.in.trafficSecret)
-	err := c.setReadTrafficSecret(cipherSuite, QUICEncryptionLevelInitial, newSecret, c.in.limit, keyUpdate.updateRequested)
+	err := c.setReadTrafficSecret(cipherSuite, QUICEncryptionLevelInitial, newSecret, c.in.limit)
 	if err != nil {
 		return err
 	}
 
-	err = c.resetupRX()
+	err = c.keyUpdateRX()
 	if err != nil {
 		c.sendAlert(alertInternalError)
-		return c.in.setErrorLocked(fmt.Errorf("tls: resetupRX failed: %w", err))
+		return c.in.setErrorLocked(fmt.Errorf("tls: keyUpdateRX failed: %w", err))
 	}
-
 	return nil
 }
 
@@ -1839,11 +1953,15 @@ func (c *Conn) writeToLocked(w io.Writer) (int64, error) {
 			return written, err
 		}
 
-		if err := c.readRecord(); err != nil {
+		err = c.readRecord()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return written, nil
+			}
 			return written, err
 		}
 		for c.hand.Len() > 0 {
-			if err := c.handlePostHandshakeMessage(); err != nil {
+			if err = c.handlePostHandshakeMessage(); err != nil {
 				return written, err
 			}
 		}
@@ -1896,10 +2014,16 @@ func (c *Conn) CloseWrite() error {
 
 	c.out.Lock()
 	defer c.out.Unlock()
+
+	if c.out.err != nil {
+		return c.out.err
+	}
+
 	return c.closeNotify()
 }
 
 func (c *Conn) closeNotify() error {
+	// NOTE: closeNotifySent and closeNotifyErr are protected by c.out mutex and c.closeNotifyLock
 	if c.closeNotifySent {
 		return c.closeNotifyErr
 	}
@@ -2139,16 +2263,12 @@ func (c *Conn) VerifyHostname(host string) error {
 // setReadTrafficSecret sets the read traffic secret for the given encryption level. If
 // being called at the same time as setWriteTrafficSecret, the caller must ensure the call
 // to setWriteTrafficSecret happens first so any alerts are sent at the write level.
-func (c *Conn) setReadTrafficSecret(suite *cipherSuiteTLS13, level QUICEncryptionLevel, secret []byte, limit uint16, locked bool) error {
+func (c *Conn) setReadTrafficSecret(suite *cipherSuiteTLS13, level QUICEncryptionLevel, secret []byte, limit uint16) error {
 	// Ensure that there are no buffered handshake messages before changing the
 	// read keys, since that can cause messages to be parsed that were encrypted
 	// using old keys which are no longer appropriate.
 	if c.hand.Len() != 0 {
-		if locked {
-			c.sendAlertLocked(alertUnexpectedMessage)
-		} else {
-			c.sendAlert(alertUnexpectedMessage)
-		}
+		c.sendAlert(alertUnexpectedMessage)
 		return errors.New("tls: handshake buffer not empty before setting read traffic secret")
 	}
 	c.in.setTrafficSecret(suite, level, secret, c.quic != nil, limit)

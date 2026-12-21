@@ -10,18 +10,44 @@ import "io"
 
 type KernelOptions struct{}
 
+type cipherKernel struct{}
+
+func (c *cipherKernel) Update(cipher any) {
+	panic("unreachable")
+}
+
+func (c *cipherKernel) Unwrap() any {
+	panic("unreachable")
+}
+
 type platform struct{}
+
+func (c *halfConn) usingKernel() (ok bool) {
+	return false
+}
+
+func (c *Conn) KernelTX() bool {
+	return false
+}
+
+func (c *Conn) KernelRX() bool {
+	return false
+}
 
 func (c *Conn) setup() error {
 	return nil
 }
 
-func (c *Conn) resetupRX() error {
+func (c *Conn) keyUpdate() error {
 	return nil
 }
 
-func (c *Conn) resetupTX() (resetup, error) {
-	return nopResetup, nil
+func (c *Conn) keyUpdateRX() error {
+	return nil
+}
+
+func (c *Conn) keyUpdateTX() error {
+	return nil
 }
 
 func (c *Conn) readKernelRecord() (typ recordType, data []byte, err error) {
@@ -33,7 +59,7 @@ func (c *Conn) writeKernelRecord(typ recordType, data []byte) (n int, err error)
 }
 
 func (c *Conn) WriteTo(w io.Writer) (int64, error) {
-	if err := c.Handshake(); err != nil {
+	if err := c.ConfirmHandshake(); err != nil {
 		return 0, err
 	}
 

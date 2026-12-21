@@ -8,11 +8,13 @@ import (
 	"errors"
 	"io"
 	"net"
-	"strings"
-	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/blang/semver/v4"
+	libunsafe "gitlab.com/CoiaPrant/lib/unsafe"
+	"gitlab.com/go-extension/tls/internal/uname"
+	iunix "gitlab.com/go-extension/tls/internal/unix"
 	"golang.org/x/sys/unix"
 )
 
@@ -22,68 +24,42 @@ type KernelOptions struct {
 
 type platform struct{}
 
-const (
-	_TCP_TXTLS_ENABLE = 39 /* TLS framing and encryption for transmit */
-	_TCP_TXTLS_MODE   = 40 /* Transmit TLS mode */
-	_TCP_RXTLS_ENABLE = 41 /* TLS framing and encryption for receive */
-	_TCP_RXTLS_MODE   = 42 /* Receive TLS mode */
-
-	_TLS_SET_RECORD_TYPE = 1
-	_TLS_GET_RECORD      = 2
-
-	_TCP_TLS_MODE_NONE  = 0
-	_TCP_TLS_MODE_SW    = 1
-	_TCP_TLS_MODE_IFNET = 2
-	_TCP_TLS_MODE_TOE   = 3
-)
-
-// tls_get_record
-type kernelGetRecord struct {
-	RecordType   uint8  // uint8_t  tls_type;
-	VersionMajor uint8  // uint8_t  tls_vmajor;
-	VersionMinor uint8  // uint8_t  tls_vminor;
-	Length       uint16 // uint16_t tls_length;
-}
-
 var (
-	kernelRecvCmsgSpace  = unix.CmsgSpace(int(unsafe.Sizeof(&kernelGetRecord{})))
-	kernelRecvCmsgLen    = unix.CmsgLen(int(unsafe.Sizeof(&kernelGetRecord{})))
-	kernelSendCmsgSpace  = unix.CmsgSpace(1)
-	kernelSendCmsgLen    = unix.CmsgLen(1)
-	kernelCmsgDataOffset = unix.CmsgLen(0)
+	cmsgSpaceRecv = unix.CmsgSpace(iunix.SizeofTLSGetRecord)
+	cmsgLenRecv   = unix.CmsgLen(iunix.SizeofTLSGetRecord)
+	cmsgSpaceSend = unix.CmsgSpace(1)
+	cmsgLenSend   = unix.CmsgLen(1)
+	cmsgOffset    = unix.CmsgLen(0)
 )
 
-type kernelInfo struct {
-	TLS     bool
-	TLS_CBC bool
+type kernelCapabilities struct {
+	TLS, TLS_CBC bool
 
-	TLS_Version13_RX        bool
-	TLS_Version11_12_CBC_RX bool
+	TLS_1_3_RX bool
+	TLS_CBC_RX bool
 
 	TLS_CHACHA20_POLY1305 bool
 }
 
-var kernel kernelInfo
+var kernel kernelCapabilities
 
 func init() {
-	var uname unix.Utsname
-	if err := unix.Uname(&uname); err != nil {
+	var utsname unix.Utsname
+	if err := unix.Uname(&utsname); err != nil {
 		return
 	}
 
-	kernelVersion, err := parseVersion(strings.Trim(string(uname.Release[:]), "\x00"))
+	kernelVersion, err := uname.ParseRelease(unix.ByteSliceToString(utsname.Release[:]))
 	if err != nil {
 		return
 	}
-	kernelVersion.Pre = nil
-	kernelVersion.Build = nil
 
 	switch {
 	case kernelVersion.GTE(semver.Version{Major: 14}):
-		kernel.TLS_Version11_12_CBC_RX = true
+		kernel.TLS_CBC_RX = true
 		fallthrough
 	case kernelVersion.GTE(semver.Version{Major: 13, Minor: 2}):
-		kernel.TLS_Version13_RX = true
+		kernel.TLS_1_3_RX = true
 		fallthrough
 	case kernelVersion.GTE(semver.Version{Major: 13, Minor: 1}):
 		kernel.TLS_CHACHA20_POLY1305 = true
@@ -114,84 +90,91 @@ func (c *Conn) setup() error {
 		return nil
 	}
 
-	if !c.config.KernelOptions.TX && !c.config.KernelOptions.RX {
-		return nil
-	}
-
 	if !kernel.TLS {
 		return nil
 	}
 
-	{
-		conn, ok := c.conn.(*net.TCPConn)
-		if !ok {
-			return nil
-		}
-
-		var err error
-		c.rawConn, err = conn.SyscallConn()
-		if err != nil {
-			return nil
-		}
-	}
-
-	var in, out kernelCrypto
-	if c.config.KernelOptions.RX {
-		in = c.in.kernelCipher(c.cipherSuite, true)
-	}
-	if c.config.KernelOptions.TX {
-		out = c.out.kernelCipher(c.cipherSuite, false)
-	}
-
-	if in == nil && out == nil {
+	switch {
+	case c.config.KernelOptions.TX:
+	case c.config.KernelOptions.RX:
+	default:
 		return nil
 	}
 
-	c.rawConn.Control(func(fd uintptr) {
-		c.setupRX(fd, in)
-		c.setupTX(fd, out)
+	conn, ok := c.conn.(netTCPConn)
+	if !ok {
+		return nil
+	}
+
+	rawConn, err := conn.SyscallConn()
+	if err != nil {
+		return nil
+	}
+
+	rawConn.Control(func(fd uintptr) {
+		c.setupRX(fd)
+		c.setupTX(fd)
 	})
+	switch {
+	case c.in.usingKernel():
+	case c.out.usingKernel():
+	default:
+		return nil
+	}
+
+	c.rawConn = rawConn
 	return nil
+
 }
 
-func (c *Conn) setupRX(fd uintptr, crypto kernelCrypto) {
-	if crypto == nil {
+func (c *Conn) setupRX(fd uintptr) {
+	if !c.config.KernelOptions.RX {
 		return
 	}
 
-	err := syscall.SetsockoptString(int(fd), unix.IPPROTO_TCP, _TCP_RXTLS_ENABLE, crypto.String())
+	info := c.buildKernelRX()
+	if info == nil {
+		return
+	}
+
+	err := unix.SetsockoptString(int(fd), unix.IPPROTO_TCP, iunix.TCP_RXTLS_ENABLE, libunsafe.DataString(info))
 	if err != nil {
 		return
 	}
 	c.in.useKernel()
 }
 
-func (c *Conn) resetupRX() error {
-	if !c.in.usingKernel() {
-		return nil
-	}
-
-	return errors.New("tls: internal error: kernel does not support rekey")
-}
-
-func (c *Conn) setupTX(fd uintptr, crypto kernelCrypto) {
-	if crypto == nil {
+func (c *Conn) setupTX(fd uintptr) {
+	if !c.config.KernelOptions.TX {
 		return
 	}
 
-	err := syscall.SetsockoptString(int(fd), unix.IPPROTO_TCP, _TCP_TXTLS_ENABLE, crypto.String())
+	info := c.buildKernelTX()
+	if info == nil {
+		return
+	}
+
+	err := unix.SetsockoptString(int(fd), unix.IPPROTO_TCP, iunix.TCP_TXTLS_ENABLE, libunsafe.DataString(info))
 	if err != nil {
 		return
 	}
 	c.out.useKernel()
 }
 
-func (c *Conn) resetupTX() (resetup, error) {
-	if !c.out.usingKernel() {
-		return nopResetup, nil
+func (c *Conn) keyUpdate() error {
+	if c.rawConn == nil {
+		return nil
 	}
 
-	return nil, errors.New("tls: internal error: kernel does not support rekey")
+	return errors.New("tls: current kernel does not support keyUpdate")
+}
+
+func (c *Conn) keyUpdateRX() error {
+	return nil
+}
+
+func (c *Conn) keyUpdateTX() error {
+	return nil
 }
 
 func (c *Conn) readKernelRecord() (recordType, []byte, error) {
@@ -202,9 +185,9 @@ func (c *Conn) readKernelRecord() (recordType, []byte, error) {
 	data := c.rawInput.Bytes()[:maxPlaintext]
 
 	// cmsg for record type
-	buffer := make([]byte, kernelRecvCmsgSpace)
+	buffer := make([]byte, cmsgSpaceRecv)
 	cmsg := (*unix.Cmsghdr)(unsafe.Pointer(&buffer[0]))
-	cmsg.SetLen(kernelRecvCmsgLen)
+	cmsg.SetLen(cmsgLenRecv)
 
 	var iov unix.Iovec
 	iov.Base = &data[0]
@@ -212,44 +195,58 @@ func (c *Conn) readKernelRecord() (recordType, []byte, error) {
 
 	var msg unix.Msghdr
 	msg.Control = &buffer[0]
-	msg.Controllen = cmsg.Len
+	msg.SetControllen(cmsgSpaceRecv)
 	msg.Iov = &iov
 	msg.Iovlen = 1
 
 	var n int
 	var err error
 	er := c.rawConn.Read(func(fd uintptr) bool {
-		n, err = recvmsg(int(fd), &msg, 0)
-		return err != unix.EAGAIN
+		for {
+			n, err = recvmsg(int(fd), &msg, 0)
+			switch {
+			case errors.Is(err, unix.EINTR):
+				continue
+			case errors.Is(err, unix.ENOBUFS):
+				continue
+			case errors.Is(err, unix.EAGAIN):
+			case errors.Is(err, unix.EWOULDBLOCK):
+			default:
+				return true
+			}
+			return false
+		}
 	})
 	if er != nil {
+		if e, ok := er.(net.Error); ok && e.Temporary() {
+			return 0, nil, er
+		}
 		c.sendAlert(alertInternalError)
 		return 0, nil, c.in.setErrorLocked(er)
 	}
 
 	switch {
 	case err == nil:
-	case errors.Is(err, syscall.EINVAL):
+	case errors.Is(err, unix.EINVAL):
 		return 0, nil, c.in.setErrorLocked(c.sendAlert(alertProtocolVersion))
-	case errors.Is(err, syscall.EMSGSIZE):
+	case errors.Is(err, unix.EMSGSIZE):
 		return 0, nil, c.in.setErrorLocked(c.sendAlert(alertRecordOverflow))
-	case errors.Is(err, syscall.EBADMSG):
+	case errors.Is(err, unix.EBADMSG):
 		return 0, nil, c.in.setErrorLocked(c.sendAlert(alertBadRecordMAC))
 	default:
 		c.sendAlert(alertInternalError)
 		return 0, nil, c.in.setErrorLocked(err)
 	}
 
-	if n < 0 {
-		return 0, nil, c.in.setErrorLocked(alertInternalError)
+	if cmsg.Level != unix.IPPROTO_TCP || cmsg.Type != iunix.TLS_GET_RECORD_TYPE {
+		if n == 0 {
+			return 0, nil, c.in.setErrorLocked(io.EOF)
+		}
+		return 0, nil, c.in.setErrorLocked(c.sendAlert(alertInternalError))
 	}
 
-	if cmsg.Level == unix.IPPROTO_TCP && cmsg.Type == _TLS_GET_RECORD {
-		hdr := (*kernelGetRecord)(unsafe.Pointer(&buffer[kernelCmsgDataOffset]))
-		return recordType(hdr.RecordType), data[:n], nil
-	}
-
-	return recordTypeApplicationData, data[:n], nil
+	hdr := (*iunix.TLS_GET_RECORD)(unsafe.Pointer(&buffer[cmsgOffset]))
+	return recordType(hdr.Type), data[:n], nil
 }
 
 func (c *Conn) writeKernelRecord(typ recordType, data []byte) (int, error) {
@@ -258,16 +255,18 @@ func (c *Conn) writeKernelRecord(typ recordType, data []byte) (int, error) {
 	}
 
 	// cmsg for record type
-	buffer := make([]byte, kernelSendCmsgSpace)
+	buffer := make([]byte, cmsgSpaceSend)
 	cmsg := (*unix.Cmsghdr)(unsafe.Pointer(&buffer[0]))
-	cmsg.SetLen(kernelSendCmsgLen)
-	buffer[kernelCmsgDataOffset] = byte(typ)
+	cmsg.SetLen(cmsgLenSend)
+	buffer[cmsgOffset] = byte(typ)
 	cmsg.Level = unix.IPPROTO_TCP
-	cmsg.Type = _TLS_SET_RECORD_TYPE
+	cmsg.Type = iunix.TLS_SET_RECORD_TYPE
 
 	var iov unix.Iovec
-	iov.Base = &data[0]
-	iov.SetLen(len(data))
+	if n := len(data); n > 0 {
+		iov.Base = &data[0]
+		iov.SetLen(n)
+	}
 
 	var msg unix.Msghdr
 	msg.Control = &buffer[0]
@@ -278,8 +277,36 @@ func (c *Conn) writeKernelRecord(typ recordType, data []byte) (int, error) {
 	var n int
 	var err error
 	ew := c.rawConn.Write(func(fd uintptr) bool {
-		n, err = sendmsg(int(fd), &msg, 0)
-		return err != unix.EAGAIN
+		const maxRetry = 36 // ~2s
+		const maxBackoff = 64 * time.Millisecond
+		backoff := time.Millisecond
+
+		var count int
+		for {
+			n, err = sendmsg(int(fd), &msg, 0)
+			switch {
+			case errors.Is(err, unix.EINTR):
+				continue
+			case errors.Is(err, unix.ENOBUFS):
+				count++
+				if count >= maxRetry {
+					// We have retried enough, return with the error.
+					return true
+				}
+
+				time.Sleep(backoff)
+				if backoff >= maxBackoff {
+					continue
+				}
+				backoff *= 2
+				continue
+			case errors.Is(err, unix.EAGAIN):
+			case errors.Is(err, unix.EWOULDBLOCK):
+			default:
+				return true
+			}
+			return false
+		}
 	})
 	if ew != nil {
 		return 0, ew
@@ -292,8 +319,25 @@ func (c *Conn) ReadFrom(r io.Reader) (int64, error) {
 		return 0, net.ErrClosed
 	}
 
-	if err := c.Handshake(); err != nil {
+	if err := c.ConfirmHandshake(); err != nil {
 		return 0, err
+	}
+
+	if !c.KernelTX() {
+		return io.Copy(connWithoutReadFrom{Conn: c}, r)
+	}
+
+	// If the reader is not a regular file, we use io.Copy to avoid the BEAST attack.
+	var R io.Reader = r
+	if lr, ok := r.(*io.LimitedReader); ok {
+		R = lr.R
+	}
+	file, ok := R.(osFile)
+	if !ok {
+		return io.Copy(connWithoutReadFrom{Conn: c}, r)
+	}
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return io.Copy(connWithoutReadFrom{Conn: c}, r)
 	}
 
 	c.out.Lock()
@@ -307,20 +351,29 @@ func (c *Conn) ReadFrom(r io.Reader) (int64, error) {
 		return 0, errShutdown
 	}
 
-	if !c.out.usingKernel() {
-		c.out.Unlock()
-		n, err := io.Copy(&wrappedConn{c}, r)
-		c.out.Lock()
-		return n, err
+	if err := c.randomizeIV(); err != nil {
+		return 0, err
 	}
 
-	return ioCopy(c.conn, r)
+	return c.conn.(netTCPConn).ReadFrom(r)
 }
 
-// FreeBSD does not implement WriteTo.
-// Record type are discarded on read calls instead of returning an error like on Linux.
-// This can cause control and data messages to be mixed up.
 func (c *Conn) WriteTo(w io.Writer) (int64, error) {
+	if err := c.ConfirmHandshake(); err != nil {
+		return 0, err
+	}
+
+	c.in.Lock()
+	defer c.in.Unlock()
+
+	// Don't use io.Copy here.
+	//
+	// Unlike Linux, record types are silently discarded on read() instead of
+	// causing an error.
+	//
+	// It should use recvmsg() to read the record type, but io.Copy uses read() instead.
+	//
+	// This can cause control and application data records to be mixed up.
 	return c.writeToLocked(w)
 }
 

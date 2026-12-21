@@ -7,15 +7,19 @@ package tls
 import (
 	"errors"
 	"io"
+	"math"
 	"net"
 	"os"
-	"strings"
+	"os/exec"
 	"syscall"
 	"unsafe"
 
 	"github.com/blang/semver/v4"
-	"github.com/pmorjan/kmod"
-	exio "gitlab.com/go-extension/io"
+	libio "gitlab.com/CoiaPrant/lib/io"
+	"gitlab.com/CoiaPrant/lib/syscall/splice"
+	libunsafe "gitlab.com/CoiaPrant/lib/unsafe"
+	"gitlab.com/go-extension/tls/internal/uname"
+	iunix "gitlab.com/go-extension/tls/internal/unix"
 	"golang.org/x/sys/unix"
 )
 
@@ -33,29 +37,36 @@ type KernelOptions struct {
 }
 
 type platform struct {
-	spliceError error // for RX only
+	// spliceError transfers an error observed by splice on the kernel TLS RX
+	// socket to readKernelRecord's recvmsg callback.
+	//
+	// A splice EINVAL on a kernel TLS RX socket can mean two things:
+	//   - a control message is required (cmsg required). In that case
+	//     readRecord will not return EAGAIN, because the staging buffer must
+	//     already contain data for the cmsg-required condition to occur.
+	//   - the socket has no pending data (EAGAIN), which indicates an
+	//     unrecoverable protocol error.
+	//
+	// If recvmsg returns EAGAIN while spliceError is set, the callback returns
+	// spliceError immediately instead of polling again. This prevents
+	// readKernelRecord from sleeping forever after a protocol error: returning
+	// false would let the runtime poller re-arm epoll and wait for an fd that
+	// may never become readable again.
+	//
+	// It is set by WriteTo on the RX path.
+	spliceError error
 }
 
-const (
-	_TLS_TX                 = 1
-	_TLS_RX                 = 2
-	_TLS_TX_ZEROCOPY_RO     = 3
-	_TLS_RX_EXPECT_NO_PAD   = 4
-	_TLS_TX_MAX_PAYLOAD_LEN = 5
-
-	_TLS_SET_RECORD_TYPE = 1
-	_TLS_GET_RECORD_TYPE = 2
-)
-
 var (
-	kernelCmsgSpace      = unix.CmsgSpace(1)
-	kernelCmsgLen        = unix.CmsgLen(1)
-	kernelCmsgDataOffset = unix.CmsgLen(0)
+	cmsgSpace  = unix.CmsgSpace(1)
+	cmsgLen    = unix.CmsgLen(1)
+	cmsgOffset = unix.CmsgLen(0)
 )
 
-type kernelInfo struct {
-	TLS, TLS_RX                     bool
-	TLS_Version13, TLS_Version13_RX bool
+type kernelCapabilities struct {
+	TLS                    bool
+	TLS_RX                 bool
+	TLS_1_3_TX, TLS_1_3_RX bool
 
 	TLS_TX_ZEROCOPY    bool
 	TLS_RX_NOPADDING   bool
@@ -67,57 +78,42 @@ type kernelInfo struct {
 	TLS_SM4               bool
 	TLS_ARIA_GCM          bool
 
-	TLS_Version13_KeyUpdate bool
+	TLS_KeyUpdate bool
 }
 
-var kernel kernelInfo
+var kernel kernelCapabilities
 
 func init() {
-	// when kernel tls module enabled, /sys/module/tls is available
-	if _, err := os.Stat("/sys/module/tls"); err != nil {
-		// try modprobe
-		func() {
-			defer func() {
-				recover()
-			}()
+	// try load kernel tls module
+	exec.Command("modprobe", "tls").Run()
 
-			kmod, err := kmod.New()
-			if err != nil {
-				return
-			}
-
-			kmod.Load("tls", "", 0)
-		}()
-	}
-
+	// when tls kmod is loaded, /sys/module/tls is present
 	if _, err := os.Stat("/sys/module/tls"); err != nil {
 		return
 	}
 
-	var uname unix.Utsname
-	if err := unix.Uname(&uname); err != nil {
+	var utsname unix.Utsname
+	if err := unix.Uname(&utsname); err != nil {
 		return
 	}
 
-	kernelVersion, err := semver.Parse(strings.Trim(string(uname.Release[:]), "\x00"))
+	kernelVersion, err := uname.ParseRelease(unix.ByteSliceToString(utsname.Release[:]))
 	if err != nil {
 		return
 	}
-	kernelVersion.Pre = nil
-	kernelVersion.Build = nil
 
 	switch {
 	case kernelVersion.GTE(semver.Version{Major: 6, Minor: 19}):
 		kernel.TLS_TX_MAX_PAYLOAD = true
 		fallthrough
 	case kernelVersion.GTE(semver.Version{Major: 6, Minor: 14}):
-		kernel.TLS_Version13_KeyUpdate = true
+		kernel.TLS_KeyUpdate = true
 		fallthrough
 	case kernelVersion.GTE(semver.Version{Major: 6, Minor: 1}):
 		kernel.TLS_ARIA_GCM = true
 		fallthrough
 	case kernelVersion.GTE(semver.Version{Major: 6}):
-		kernel.TLS_Version13_RX = true
+		kernel.TLS_1_3_RX = true
 		kernel.TLS_RX_NOPADDING = true
 		fallthrough
 	case kernelVersion.GTE(semver.Version{Major: 5, Minor: 19}):
@@ -134,7 +130,7 @@ func init() {
 		fallthrough
 	case kernelVersion.GTE(semver.Version{Major: 5, Minor: 1}):
 		kernel.TLS_AES_256_GCM = true
-		kernel.TLS_Version13 = true
+		kernel.TLS_1_3_TX = true
 		fallthrough
 	case kernelVersion.GTE(semver.Version{Major: 4, Minor: 17}):
 		kernel.TLS_RX = true
@@ -152,145 +148,146 @@ func (c *Conn) setup() error {
 		return nil
 	}
 
-	if !c.config.KernelOptions.TX && !c.config.KernelOptions.RX {
-		return nil
-	}
-
 	if !kernel.TLS {
 		return nil
 	}
 
-	if c.in.usingKernel() || c.out.usingKernel() {
-		return errors.New("tls: internal error: kernel does not support renegotiation")
-	}
-
-	{
-		conn, ok := c.conn.(*net.TCPConn)
-		if !ok {
-			return nil
-		}
-
-		var err error
-		c.rawConn, err = conn.SyscallConn()
-		if err != nil {
-			return nil
-		}
-	}
-
-	var in, out kernelCrypto
-	if c.config.KernelOptions.RX {
-		in = c.in.kernelCipher(c.cipherSuite, true)
-	}
-	if c.config.KernelOptions.TX {
-		out = c.out.kernelCipher(c.cipherSuite, false)
-	}
-
-	if in == nil && out == nil {
+	switch {
+	case c.config.KernelOptions.TX:
+	case c.config.KernelOptions.RX:
+	default:
 		return nil
 	}
 
-	c.rawConn.Control(func(fd uintptr) {
-		err := syscall.SetsockoptString(int(fd), unix.SOL_TCP, unix.TCP_ULP, "tls")
+	conn, ok := c.conn.(netTCPConn)
+	if !ok {
+		return nil
+	}
+
+	rawConn, err := conn.SyscallConn()
+	if err != nil {
+		return nil
+	}
+
+	rawConn.Control(func(fd uintptr) {
+		err := unix.SetsockoptString(int(fd), unix.SOL_TCP, unix.TCP_ULP, "tls")
 		if err != nil {
 			return
 		}
 
-		c.setupRX(fd, in)
-		c.setupTX(fd, out)
+		c.setupRX(fd)
+		c.setupTX(fd)
 	})
+	switch {
+	case c.in.usingKernel():
+	case c.out.usingKernel():
+	default:
+		return nil
+	}
+
+	c.rawConn = rawConn
 	return nil
 }
 
-func (c *Conn) setupRX(fd uintptr, crypto kernelCrypto) {
-	if crypto == nil {
+func (c *Conn) setupRX(fd uintptr) {
+	if !c.config.KernelOptions.RX {
 		return
 	}
 
-	err := syscall.SetsockoptString(int(fd), unix.SOL_TLS, _TLS_RX, crypto.String())
+	info := c.buildKernelRX()
+	if info == nil {
+		return
+	}
+
+	err := unix.SetsockoptString(int(fd), unix.SOL_TLS, iunix.TLS_RX, libunsafe.DataString(info))
 	if err != nil {
 		return
 	}
 	c.in.useKernel()
 
-	if c.config.KernelOptions.RX_EXPECT_NO_PAD && c.vers >= VersionTLS13 && kernel.TLS_RX_NOPADDING {
-		syscall.SetsockoptInt(int(fd), unix.SOL_TLS, _TLS_RX_EXPECT_NO_PAD, 1)
-	}
-}
-
-func (c *Conn) resetupRX() error {
-	if !c.in.usingKernel() {
-		return nil
-	}
-
-	if !kernel.TLS_Version13_KeyUpdate {
-		return errors.New("tls: internal error: kernel does not support rekey")
-	}
-
-	crypto := c.in.kernelCipher(c.cipherSuite, true)
-	if crypto == nil {
-		return errors.New("tls: internal error: set kernelCipher on unsupported tls session")
-	}
-
-	var err error
-	er := c.rawConn.Control(func(fd uintptr) {
-		err = syscall.SetsockoptString(int(fd), unix.SOL_TLS, _TLS_RX, crypto.String())
-	})
-	if er != nil {
-		return er
-	}
-
-	return err
-}
-
-func (c *Conn) setupTX(fd uintptr, crypto kernelCrypto) {
-	if crypto == nil {
+	if c.vers < VersionTLS13 {
 		return
 	}
 
-	err := syscall.SetsockoptString(int(fd), unix.SOL_TLS, _TLS_TX, crypto.String())
+	if kernel.TLS_RX_NOPADDING && c.config.KernelOptions.RX_EXPECT_NO_PAD {
+		unix.SetsockoptInt(int(fd), unix.SOL_TLS, iunix.TLS_RX_EXPECT_NO_PAD, 1)
+	}
+}
+
+func (c *Conn) setupTX(fd uintptr) {
+	if !c.config.KernelOptions.TX {
+		return
+	}
+
+	info := c.buildKernelTX()
+	if info == nil {
+		return
+	}
+
+	err := unix.SetsockoptString(int(fd), unix.SOL_TLS, iunix.TLS_TX, libunsafe.DataString(info))
 	if err != nil {
 		return
 	}
 	c.out.useKernel()
 
 	if kernel.TLS_TX_ZEROCOPY {
-		syscall.SetsockoptInt(int(fd), unix.SOL_TLS, _TLS_TX_ZEROCOPY_RO, 1)
+		unix.SetsockoptInt(int(fd), unix.SOL_TLS, iunix.TLS_TX_ZEROCOPY_RO, 1)
 	}
 
 	if kernel.TLS_TX_MAX_PAYLOAD {
 		limit := int(c.out.limit)
-		if c.out.version == VersionTLS13 {
+
+		switch c.out.version {
+		case VersionTLS13:
 			limit--
 		}
 
-		syscall.SetsockoptInt(int(fd), unix.SOL_TLS, _TLS_TX_MAX_PAYLOAD_LEN, limit)
+		unix.SetsockoptInt(int(fd), unix.SOL_TLS, iunix.TLS_TX_MAX_PAYLOAD_LEN, limit)
 	}
 }
 
-func (c *Conn) resetupTX() (resetup, error) {
+func (c *Conn) keyUpdate() error {
+	if c.rawConn == nil {
+		return nil
+	}
+
+	if !kernel.TLS_KeyUpdate {
+		return errors.New("tls: current kernel does not support keyUpdate")
+	}
+
+	return nil
+}
+
+func (c *Conn) keyUpdateRX() error {
+	if !c.in.usingKernel() {
+		return nil
+	}
+	info := c.buildKernelRX()
+
+	var err error
+	er := c.rawConn.Control(func(fd uintptr) {
+		err = unix.SetsockoptString(int(fd), unix.SOL_TLS, iunix.TLS_RX, libunsafe.DataString(info))
+	})
+	if er != nil {
+		return er
+	}
+	return err
+}
+
+func (c *Conn) keyUpdateTX() error {
 	if !c.out.usingKernel() {
-		return nopResetup, nil
+		return nil
 	}
+	info := c.buildKernelTX()
 
-	if !kernel.TLS_Version13_KeyUpdate {
-		return nil, errors.New("tls: internal error: kernel does not support rekey")
+	var err error
+	er := c.rawConn.Control(func(fd uintptr) {
+		err = unix.SetsockoptString(int(fd), unix.SOL_TLS, iunix.TLS_TX, libunsafe.DataString(info))
+	})
+	if er != nil {
+		return er
 	}
-
-	crypto := c.out.kernelCipher(c.cipherSuite, false)
-	if crypto == nil {
-		return nil, errors.New("tls: internal error: set kernelCipher on unsupported tls session")
-	}
-
-	return func() error {
-		var err error
-		er := c.rawConn.Control(func(fd uintptr) {
-			err = syscall.SetsockoptString(int(fd), unix.SOL_TLS, _TLS_TX, crypto.String())
-		})
-		if er != nil {
-			return er
-		}
-		return err
-	}, nil
+	return err
 }
 
 func (c *Conn) readKernelRecord() (recordType, []byte, error) {
@@ -301,9 +298,9 @@ func (c *Conn) readKernelRecord() (recordType, []byte, error) {
 	data := c.rawInput.Bytes()[:maxPlaintext]
 
 	// cmsg for record type
-	buffer := make([]byte, kernelCmsgSpace)
+	buffer := make([]byte, cmsgSpace)
 	cmsg := (*unix.Cmsghdr)(unsafe.Pointer(&buffer[0]))
-	cmsg.SetLen(kernelCmsgLen)
+	cmsg.SetLen(cmsgLen)
 
 	var iov unix.Iovec
 	iov.Base = &data[0]
@@ -315,49 +312,71 @@ func (c *Conn) readKernelRecord() (recordType, []byte, error) {
 	msg.Iov = &iov
 	msg.Iovlen = 1
 
+	// Try to receive one record directly with recvmsg.
+	//
+	// If recvmsg returns anything other than EAGAIN, stop polling and let
+	// the caller handle the data or error.
+	//
+	// If recvmsg returns EAGAIN but splice previously recorded
+	// spliceError, report spliceError immediately and return true. This is
+	// necessary to avoid the poller being re-armed and then sleeping
+	// forever: after a splice EINVAL caused by an unrecoverable protocol
+	// error, the socket may never become readable again. Returning false
+	// here would leave RawConn.Read waiting on epoll with no wakeup.
+	//
+	// A cmsg-required EINVAL does not reach this path, because readRecord
+	// will not return EAGAIN when the staging buffer has data.
 	var n int
 	var err error
 	er := c.rawConn.Read(func(fd uintptr) bool {
-		n, err = recvmsg(int(fd), &msg, 0)
-		if err != unix.EAGAIN {
-			return true
+		for {
+			n, err = recvmsg(int(fd), &msg, 0)
+			switch {
+			case errors.Is(err, unix.EINTR):
+				continue
+			case errors.Is(err, unix.EAGAIN):
+			case errors.Is(err, unix.EWOULDBLOCK):
+			default:
+				return true
+			}
+			if c.platform.spliceError != nil {
+				err = c.platform.spliceError
+				return true
+			}
+			return false
 		}
-
-		if c.platform.spliceError != nil {
-			err = c.platform.spliceError
-			return true
-		}
-
-		return false
 	})
 	if er != nil {
+		if e, ok := er.(net.Error); ok && e.Temporary() {
+			return 0, nil, er
+		}
+
 		c.sendAlert(alertInternalError)
 		return 0, nil, c.in.setErrorLocked(er)
 	}
 	switch {
 	case err == nil:
-	case errors.Is(err, syscall.EINVAL):
+		c.platform.spliceError = nil
+	case errors.Is(err, unix.EINVAL):
 		return 0, nil, c.in.setErrorLocked(c.sendAlert(alertProtocolVersion))
-	case errors.Is(err, syscall.EMSGSIZE):
+	case errors.Is(err, unix.EMSGSIZE):
 		return 0, nil, c.in.setErrorLocked(c.sendAlert(alertRecordOverflow))
-	case errors.Is(err, syscall.EBADMSG):
+	case errors.Is(err, unix.EBADMSG):
 		return 0, nil, c.in.setErrorLocked(c.sendAlert(alertBadRecordMAC))
 	default:
 		c.sendAlert(alertInternalError)
 		return 0, nil, c.in.setErrorLocked(err)
 	}
-	if n < 0 {
-		return 0, nil, c.in.setErrorLocked(alertInternalError)
+
+	if cmsg.Level != unix.SOL_TLS || cmsg.Type != iunix.TLS_GET_RECORD_TYPE {
+		if n == 0 {
+			return 0, nil, c.in.setErrorLocked(io.EOF)
+		}
+		return 0, nil, c.in.setErrorLocked(c.sendAlert(alertInternalError))
 	}
 
-	c.platform.spliceError = nil
-
-	if cmsg.Level == unix.SOL_TLS && cmsg.Type == _TLS_GET_RECORD_TYPE {
-		typ := recordType(buffer[unix.CmsgLen(0)])
-		return typ, data[:n], nil
-	}
-
-	return recordTypeApplicationData, data[:n], nil
+	typ := recordType(buffer[cmsgOffset])
+	return typ, data[:n], nil
 }
 
 func (c *Conn) writeKernelRecord(typ recordType, data []byte) (int, error) {
@@ -366,16 +385,18 @@ func (c *Conn) writeKernelRecord(typ recordType, data []byte) (int, error) {
 	}
 
 	// cmsg for record type
-	buffer := make([]byte, kernelCmsgSpace)
+	buffer := make([]byte, cmsgSpace)
 	cmsg := (*unix.Cmsghdr)(unsafe.Pointer(&buffer[0]))
-	cmsg.SetLen(kernelCmsgLen)
-	buffer[kernelCmsgDataOffset] = byte(typ)
+	cmsg.SetLen(cmsgLen)
+	buffer[cmsgOffset] = byte(typ)
 	cmsg.Level = unix.SOL_TLS
-	cmsg.Type = _TLS_SET_RECORD_TYPE
+	cmsg.Type = iunix.TLS_SET_RECORD_TYPE
 
 	var iov unix.Iovec
-	iov.Base = &data[0]
-	iov.SetLen(len(data))
+	if n := len(data); n > 0 {
+		iov.Base = &data[0]
+		iov.SetLen(n)
+	}
 
 	var msg unix.Msghdr
 	msg.Control = &buffer[0]
@@ -386,8 +407,18 @@ func (c *Conn) writeKernelRecord(typ recordType, data []byte) (int, error) {
 	var n int
 	var err error
 	ew := c.rawConn.Write(func(fd uintptr) bool {
-		n, err = sendmsg(int(fd), &msg, 0)
-		return err != unix.EAGAIN
+		for {
+			n, err = sendmsg(int(fd), &msg, 0)
+			switch {
+			case errors.Is(err, unix.EINTR):
+				continue
+			case errors.Is(err, unix.EAGAIN):
+			case errors.Is(err, unix.EWOULDBLOCK):
+			default:
+				return true
+			}
+			return false
+		}
 	})
 	if ew != nil {
 		return 0, ew
@@ -400,8 +431,12 @@ func (c *Conn) ReadFrom(r io.Reader) (int64, error) {
 		return 0, net.ErrClosed
 	}
 
-	if err := c.Handshake(); err != nil {
+	if err := c.ConfirmHandshake(); err != nil {
 		return 0, err
+	}
+
+	if !c.KernelTX() {
+		return io.Copy(connWithoutReadFrom{Conn: c}, r)
 	}
 
 	c.out.Lock()
@@ -415,97 +450,170 @@ func (c *Conn) ReadFrom(r io.Reader) (int64, error) {
 		return 0, errShutdown
 	}
 
-	if !c.out.usingKernel() {
-		c.out.Unlock()
-		n, err := io.Copy(&wrappedConn{c}, r)
-		c.out.Lock()
-		return n, err
-	}
-
-	return ioCopy(c.conn, r)
+	return c.conn.(netTCPConn).ReadFrom(r)
 }
 
 func (c *Conn) WriteTo(w io.Writer) (int64, error) {
-	if err := c.Handshake(); err != nil {
+	if err := c.ConfirmHandshake(); err != nil {
 		return 0, err
 	}
 
 	c.in.Lock()
 	defer c.in.Unlock()
 
-	if err := c.in.err; err != nil {
-		return 0, err
-	}
-
 	if !c.in.usingKernel() {
 		return c.writeToLocked(w)
 	}
 
-	var written int64
-	if c.input.Len() > 0 {
-		n, err := c.input.WriteTo(w)
-		written += n
+	var W io.Writer = w
+	var remain int64 = math.MaxInt64
 
-		if err != nil {
-			return written, err
+	lw, ok := w.(*libio.LimitedWriter)
+	if ok {
+		W = lw.W
+		remain = lw.N
+
+		if remain <= 0 {
+			return 0, libio.ErrWriteLimitExceeded
 		}
 	}
 
-	var r io.Reader = c.conn
-	lw, ok := w.(*exio.LimitedWriter)
-	if ok {
-		r = &io.LimitedReader{R: c.conn, N: lw.N}
-		w = lw.W
+	var sysConn syscall.Conn
+	switch W := W.(type) {
+	case *Conn:
+		if !W.KernelTX() {
+			return c.writeToLocked(w)
+		}
+		sysConn = W.conn.(tcpConn)
+	case tcpConn:
+		sysConn = W
+	case *net.UnixConn:
+		if laddr := W.LocalAddr(); laddr == nil || laddr.Network() != "unix" {
+			return c.writeToLocked(w)
+		}
+		sysConn = W
+	default:
+		return c.writeToLocked(w)
 	}
 
+	rawConn, err := sysConn.SyscallConn()
+	if err != nil {
+		return c.writeToLocked(w)
+	}
+
+	var written int64
 	for {
-		// TODO: replace io.Copy to custom splice impl to fix -EINVAL handle.
-		n, err := ioCopy(w, r)
+		if c.input.Len() > 0 {
+			if remain <= 0 {
+				return written, libio.ErrWriteLimitExceeded
+			}
+
+			n, err := c.input.WriteTo(w)
+			written += n
+			remain -= n
+
+			if err != nil {
+				return written, err
+			}
+		}
+
+		if remain <= 0 {
+			return written, libio.ErrWriteLimitExceeded
+		}
+
+		if c.in.err != nil {
+			if errors.Is(c.in.err, io.EOF) {
+				return written, nil
+			}
+			return written, c.in.err
+		}
+
+		// Use splice.Splice directly rather than [io.Copy].
+		//
+		// [internal/poll.Splice] cannot handle a kernel TLS RX socket correctly:
+		//
+		//   - It treats an EINVAL from spliceDrain as "splice not supported"
+		//     and silently falls back to generic read/write copying, so the
+		//     error never reaches our handler. If the EINVAL was caused by a
+		//     bad protocol version, that fallback then blocks in recvmsg until
+		//     the connection is closed.
+		//   - It treats a zero-byte splice as EOF. On a kernel TLS RX socket,
+		//     zero may also mean that a zero-length application data record
+		//     was consumed, so treating it as EOF would truncate the stream.
+		//
+		// Calling splice.Splice ourselves lets us handle control messages,
+		// handshake records and protocol errors explicitly. A zero-byte result
+		// is disambiguated by readRecord: recvmsg reports a real EOF as zero
+		// bytes without a TLS control message.
+		//
+		// splice.Splice moves data from the kernel TLS socket to the
+		// destination connection without copying through user space.
+		n, err := splice.Splice(rawConn, c.rawConn, remain)
 		written += n
+		remain -= n
 		if lw != nil {
 			lw.N -= n
 		}
 
 		switch {
-		case err == nil, errors.Is(err, io.EOF):
-			return written, err
-		case errors.Is(err, syscall.EINVAL):
-			// splice receive control msg or bad protocol version will return -EINVAL, but [internal/poll.Splice] cannot handle it correctly
-			// If first call spliceDrain return -EINVAL (bad protocol version), it will fallback to generic copy and never reached here
-			// call recvmsg() will return -EAGAIN, then generic copy will blocking until connection close
-
-			c.platform.spliceError = syscall.EINVAL
+		case errors.Is(err, unix.EINVAL):
+			// splice on a kernel TLS RX socket can return EINVAL either
+			// because a control message is required (cmsg required) or
+			// because of an unrecoverable protocol error (e.g. incorrect record version)
+			// when no data is pending (EAGAIN).
+			//
+			// Record the error so that readKernelRecord's recvmsg callback can
+			// surface it if it sees EAGAIN, then fall through to the EIO path to
+			// consume any pending record or handshake data.
+			//
+			// In the cmsg-required case, readRecord will not return
+			// EAGAIN, because the staging buffer must contain data for
+			// the cmsg-required condition to be raised.
+			c.platform.spliceError = unix.EINVAL
 			fallthrough
-		case errors.Is(err, syscall.EIO):
-			// splice receive handshake msg will return -EIO
-
+		case n == 0 && err == nil:
+			// A zero-byte splice with no error is ambiguous on a kernel TLS
+			// RX socket: it is either a real [io.EOF] (FIN) or a zero-length
+			// application data record that splice has just consumed.
+			//
+			// splice cannot tell them apart, so fall through to readRecord.
+			// On a real [io.EOF], recvmsg returns zero bytes without a TLS control
+			// message, and readRecord reports io.EOF. After an empty record,
+			// readRecord simply reads the next one.
+			fallthrough
+		case errors.Is(err, unix.EIO):
+			// splice on a kernel TLS RX socket MAY return EIO when a
+			// handshake or post-handshake record is pending. Such records
+			// must be processed in user space before retrying splice.
 			err := c.readRecord()
-			if err != nil {
+			switch {
+			case err == nil:
+			case errors.Is(err, io.EOF):
+				return written, nil
+			default:
 				return written, err
 			}
-
-			if c.input.Len() > 0 {
-				n, err := c.input.WriteTo(w)
-				written += n
-				if lw != nil {
-					lw.N -= n
-				}
-
-				if err != nil {
-					return written, err
-				}
-			}
-
 			for c.hand.Len() > 0 {
 				if err := c.handlePostHandshakeMessage(); err != nil {
 					return written, err
 				}
 			}
-		case errors.Is(err, syscall.EMSGSIZE):
+		case errors.Is(err, unix.EMSGSIZE):
 			return written, c.in.setErrorLocked(c.sendAlert(alertRecordOverflow))
-		case errors.Is(err, syscall.EBADMSG):
+		case errors.Is(err, unix.EBADMSG):
 			return written, c.in.setErrorLocked(c.sendAlert(alertBadRecordMAC))
+		case err == nil:
+			// splice succeeded, continue the loop to drain more data
+			continue
 		default:
+			// The read deadline MAY exceeded.
+			//
+			// If write deadline exceeded, the data has already been drained into the pipe.
+			// In this case, it is marked as a permanent error.
+			if e, ok := err.(*net.OpError); ok && e.Op == "raw-read" && e.Temporary() {
+				return written, err
+			}
+
 			c.sendAlert(alertInternalError)
 			return written, c.in.setErrorLocked(err)
 		}

@@ -294,7 +294,7 @@ func (test *clientTest) run(t *testing.T, write bool) {
 		if err != nil {
 			t.Fatalf("failed to load data from %s: %v", test.dataPath(), err)
 		}
-		clientConn = &replayingConn{t: t, flows: flows, reading: false}
+		clientConn = newReplayingConn(t, flows, false)
 	}
 
 	config := test.config

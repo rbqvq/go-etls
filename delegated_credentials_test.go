@@ -414,32 +414,30 @@ var dcServerTests = []struct {
 	clientDCSupport bool
 	clientMaxVers   uint16
 	serverMaxVers   uint16
-	expectSuccess   bool
 	expectDC        bool
 	name            string
 }{
-	{true, VersionTLS13, VersionTLS13, true, true, "tls13: DC client support"},
-	{false, VersionTLS13, VersionTLS13, true, false, "DC not client support"},
-	{true, VersionTLS12, VersionTLS13, true, false, "client using TLS 1.2. No DC is supported in that version."},
-	{true, VersionTLS13, VersionTLS12, true, false, "server using TLS 1.2. No DC is supported in that version."},
-	{true, VersionTLS11, VersionTLS13, true, false, "client using TLS 1.1. No DC is supported in that version."},
-	{true, VersionTLS13, VersionTLS10, false, false, "server using TLS 1.0. No DC is supported in that version."},
+	{true, VersionTLS13, VersionTLS13, true, "tls13: DC client support"},
+	{false, VersionTLS13, VersionTLS13, false, "DC not client support"},
+	{true, VersionTLS12, VersionTLS13, false, "client using TLS 1.2. No DC is supported in that version."},
+	{true, VersionTLS13, VersionTLS12, false, "server using TLS 1.2. No DC is supported in that version."},
+	{true, VersionTLS11, VersionTLS13, false, "client using TLS 1.1. No DC is supported in that version."},
+	{true, VersionTLS13, VersionTLS10, false, "server using TLS 1.0. No DC is supported in that version."},
 }
 
 var dcClientTests = []struct {
 	serverDCSupport bool
 	clientMaxVers   uint16
 	serverMaxVers   uint16
-	expectSuccess   bool
 	expectDC        bool
 	name            string
 }{
-	{true, VersionTLS13, VersionTLS13, true, true, "tls13: DC server support"},
-	{false, VersionTLS13, VersionTLS13, true, false, "DC not server support"},
-	{true, VersionTLS12, VersionTLS13, true, false, "client using TLS 1.2. No DC is supported in that version."},
-	{true, VersionTLS13, VersionTLS12, true, false, "server using TLS 1.2. No DC is supported in that version."},
-	{true, VersionTLS11, VersionTLS13, true, false, "client using TLS 1.1. No DC is supported in that version."},
-	{true, VersionTLS13, VersionTLS10, false, false, "server using TLS 1.0. No DC is supported in that version."},
+	{true, VersionTLS13, VersionTLS13, true, "tls13: DC server support"},
+	{false, VersionTLS13, VersionTLS13, false, "DC not server support"},
+	{true, VersionTLS12, VersionTLS13, false, "client using TLS 1.2. No DC is supported in that version."},
+	{true, VersionTLS13, VersionTLS12, false, "server using TLS 1.2. No DC is supported in that version."},
+	{true, VersionTLS11, VersionTLS13, false, "client using TLS 1.1. No DC is supported in that version."},
+	{true, VersionTLS13, VersionTLS10, false, "server using TLS 1.0. No DC is supported in that version."},
 }
 
 // dcCount defines the delegated credential to be used as returned by the
@@ -564,11 +562,8 @@ func TestDCHandshakeServerAuth(t *testing.T) {
 			clientConfig.MaxVersion = test.clientMaxVers
 			serverConfig.MaxVersion = test.serverMaxVers
 			usedDC, err := testConnWithDC(t, clientMsg, serverMsg, clientConfig, serverConfig, "client")
-
-			if err != nil && test.expectSuccess {
+			if err != nil {
 				t.Errorf("test #%d (%s) with signature algorithm #%d fails: %s", i, test.name, dcCount, err.Error())
-			} else if err == nil && !test.expectSuccess {
-				t.Errorf("test #%d (%s) with signature algorithm #%d succeeds; expected failure", i, test.name, dcCount)
 			}
 
 			if usedDC != test.expectDC {
@@ -596,13 +591,9 @@ func TestDCHandshakeClientAuth(t *testing.T) {
 		for dcCount = 0; dcCount < len(dcTestDCSignatureScheme); dcCount++ {
 			serverConfig.MaxVersion = test.serverMaxVers
 			clientConfig.MaxVersion = test.clientMaxVers
-
 			usedDC, err := testConnWithDC(t, clientMsg, serverMsg, clientConfig, serverConfig, "server")
-
-			if err != nil && test.expectSuccess {
+			if err != nil {
 				t.Errorf("test #%d (%s) with signature algorithm #%d fails: %s", j, test.name, dcCount, err.Error())
-			} else if err == nil && !test.expectSuccess {
-				t.Errorf("test #%d (%s) with signature algorithm #%d succeeds; expected failure", j, test.name, dcCount)
 			}
 
 			if usedDC != test.expectDC {
@@ -631,7 +622,6 @@ func TestDCHandshakeClientAndServerAuth(t *testing.T) {
 	clientConfig.MaxVersion = VersionTLS13
 
 	usedDC, err := testConnWithDC(t, clientMsg, serverMsg, clientConfig, serverConfig, "both")
-
 	if err != nil {
 		t.Errorf("test server and client auth fails: %s", err.Error())
 	}
