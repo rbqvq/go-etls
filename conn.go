@@ -1701,6 +1701,7 @@ func (c *Conn) handleKeyUpdate(keyUpdate *keyUpdateMsg) error {
 	}
 
 	if keyUpdate.updateRequested {
+		// TODO: while ReadFrom is in progress, c.out is holded by ioCopy.
 		c.out.Lock()
 		defer c.out.Unlock()
 

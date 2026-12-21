@@ -1,4 +1,4 @@
-// Copyright 2010 The Go Authors. All rights reserved.
+// Copyright 2023 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
@@ -334,21 +334,20 @@ func (c *Conn) readKernelRecord() (recordType, []byte, error) {
 		c.sendAlert(alertInternalError)
 		return 0, nil, c.in.setErrorLocked(er)
 	}
-	switch err {
-	case nil:
-	case syscall.EINVAL:
+	switch {
+	case err == nil:
+	case errors.Is(err, syscall.EINVAL):
 		return 0, nil, c.in.setErrorLocked(c.sendAlert(alertProtocolVersion))
-	case syscall.EMSGSIZE:
+	case errors.Is(err, syscall.EMSGSIZE):
 		return 0, nil, c.in.setErrorLocked(c.sendAlert(alertRecordOverflow))
-	case syscall.EBADMSG:
+	case errors.Is(err, syscall.EBADMSG):
 		return 0, nil, c.in.setErrorLocked(c.sendAlert(alertBadRecordMAC))
 	default:
 		c.sendAlert(alertInternalError)
 		return 0, nil, c.in.setErrorLocked(err)
 	}
-
-	if n <= 0 {
-		return 0, nil, c.in.setErrorLocked(io.EOF)
+	if n < 0 {
+		return 0, nil, c.in.setErrorLocked(alertInternalError)
 	}
 
 	c.platform.spliceError = nil

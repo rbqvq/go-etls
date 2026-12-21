@@ -1,6 +1,6 @@
-// Copyright 2023 The Go Authors. All rights reserved.
-// Use of this source code is governed by a BSD-style
-// license that can be found in the LICENSE file.
+// SPDX-FileCopyrightText: 2014 Benedikt Lang
+// SPDX-FileCopyrightText: 2024 Coia Prant
+// SPDX-License-Identifier: MIT
 
 package tls
 
@@ -45,7 +45,7 @@ func parseVersion(s string) (semver.Version, error) {
 		return semver.Version{}, err
 	}
 
-	v := semver.Version{}
+	var v semver.Version
 	v.Major = major
 
 	var build, prerelease []string
