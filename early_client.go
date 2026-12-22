@@ -38,7 +38,7 @@ func EarlyClient(config *Config) (*Conn, error) {
 		return nil, err
 	}
 
-	session, earlySecret, binderKey, err := c.loadSession(hello, ech)
+	session, earlySecret, binderKey, err := c.loadSession(hello, ech, c.allowEarlyData())
 	if err != nil {
 		return nil, err
 	}

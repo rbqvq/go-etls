@@ -376,13 +376,11 @@ func (c *Conn) clientHandshake(ctx context.Context) (err error) {
 		return err
 	}
 
-	session, earlySecret, binderKey, err := c.loadSession(hello, ech)
+	// early_data requires EarlyClient for non-QUIC connections.
+	session, earlySecret, binderKey, err := c.loadSession(hello, ech, c.quic != nil)
 	if err != nil {
 		return err
 	}
-
-	// early_data requires EarlyClient for non-QUIC connections.
-	hello.earlyData = hello.earlyData && c.quic != nil
 
 	err = c.setupClientHello(hello, ech)
 	if err != nil {
@@ -531,7 +529,7 @@ func (c *Conn) doClientHandshake(
 	return hs.handshake()
 }
 
-func (c *Conn) loadSession(outer *clientHelloMsg, ech *echClientContext) (
+func (c *Conn) loadSession(outer *clientHelloMsg, ech *echClientContext, allowEarlyData bool) (
 	session *SessionState, earlySecret *tls13.EarlySecret, binderKey []byte, err error,
 ) {
 	cacheKey := ""
@@ -630,7 +628,7 @@ func (c *Conn) loadSession(outer *clientHelloMsg, ech *echClientContext) (
 			c.quicResumeSession(session)
 		}
 
-		if c.allowEarlyData() && session.EarlyData && session.maxEarlyData > 0 {
+		if allowEarlyData && session.EarlyData && session.maxEarlyData > 0 {
 			// For 0-RTT, the cipher suite has to match exactly, and we need to be
 			// offering the same ALPN.
 			if mutualCipherSuiteTLS13(hello.cipherSuites, session.cipherSuite) != nil {
