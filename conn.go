@@ -307,8 +307,12 @@ func (hc *halfConn) setTrafficSecret(suite *cipherSuiteTLS13, level QUICEncrypti
 
 	hc.limit = limit
 	hc.key, hc.iv = suite.trafficKey(secret)
-	hc.cipher = suite.aead(hc.key, hc.iv)
 	clear(hc.seq[:])
+
+	if hc.usingKernel() {
+		return
+	}
+	hc.cipher = suite.aead(hc.key, hc.iv)
 }
 
 // incSeq increments the sequence number.
