@@ -864,9 +864,10 @@ func (c *Conn) readRecordOrCCS(expectChangeCipherSpec bool) error {
 
 	// Application Data messages are always protected.
 	if c.in.cipher == nil && typ == recordTypeApplicationData {
+		// discard early_data when we do helloRetryRequest
 		if c.discardingEarlyData() {
-			// discard early_data when we do helloRetryRequest
-			return c.readRecordOrCCS(expectChangeCipherSpec)
+			c.uselessRecordCount.DiscardEarlyData++
+			return c.retryReadRecord(expectChangeCipherSpec)
 		}
 		return c.in.setErrorLocked(c.sendAlert(alertUnexpectedMessage))
 	}
@@ -1133,7 +1134,8 @@ func (c *Conn) readRawRecord(handshakeComplete bool) (typ recordType, data []byt
 	case alertBadRecordMAC:
 		if c.discardingEarlyData() {
 			// discard early_data when we do rejected early_data.
-			return c.readRawRecord(handshakeComplete)
+			c.uselessRecordCount.DiscardEarlyData++
+			return c.retryReadRawRecord(handshakeComplete)
 		}
 
 		fallthrough
@@ -1141,6 +1143,29 @@ func (c *Conn) readRawRecord(handshakeComplete bool) (typ recordType, data []byt
 		err = c.in.setErrorLocked(c.sendAlert(err.(alert)))
 		return
 	}
+}
+
+// retryReadRawRecord recurs into readRawRecord to drop a non-advancing record, like
+// a warning alert, empty application_data, or a change_cipher_spec in TLS 1.3.
+func (c *Conn) retryReadRawRecord(handshakeComplete bool) (typ recordType, data []byte, err error) {
+	return c.retryReadRawRecordBehavior(handshakeComplete, c.config.behavior())
+}
+
+func (c *Conn) retryReadRawRecordBehavior(handshakeComplete bool, behavior *Behavior) (typ recordType, data []byte, err error) {
+	c.retryCount++
+
+	if check := behavior.CheckUselessRecordsCount; check != nil && !check(c.uselessRecordCount) {
+		goto sendAlert
+	}
+	if behavior.MaxUselessRecords > 0 && c.retryCount > behavior.MaxUselessRecords {
+		goto sendAlert
+	}
+
+	return c.readRawRecord(handshakeComplete)
+
+sendAlert:
+	c.sendAlert(alertUnexpectedMessage)
+	return 0, nil, c.in.setErrorLocked(errors.New("tls: too many ignored records"))
 }
 
 // readFromUntil reads from r into c.rawInput until c.rawInput contains

@@ -15,6 +15,7 @@ type UselessRecordCount struct {
 	WarningAlerts    int
 	Empty            int
 	ChangeCipherSpec int // only for TLS 1.3+
+	DiscardEarlyData int // only for TLS 1.3+
 }
 
 // A Behavior structure is used to configure a TLS client or server behavior.
@@ -34,6 +35,8 @@ type Behavior struct {
 	// MaxUselessRecords is used to control the maximum of useless records received.
 	// An alert will be thrown when this value is exceeded.
 	// If the value is <= 0, it means no limit.
+	//
+	// WARNING: Unlimited will lead to stack overflow if the connection receives a large number of useless records.
 	MaxUselessRecords int
 
 	// CheckUselessRecordsCount is used to check useless records by type.
