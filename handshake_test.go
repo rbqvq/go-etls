@@ -330,7 +330,7 @@ func localServer(l net.Listener) {
 	}
 }
 
-var isConnRefused = func(err error) bool { return false }
+var isConnRefused = func(_ error) bool { return false }
 
 func localPipe(t testing.TB) (net.Conn, net.Conn) {
 	localListener.mu.Lock()
