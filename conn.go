@@ -858,7 +858,7 @@ func (c *Conn) readRecordOrCCS(expectChangeCipherSpec bool) error {
 		return err
 	}
 
-	if len(data) > maxPlaintext {
+	if len(data) > maxCiphertextTLS13 {
 		return c.in.setErrorLocked(c.sendAlert(alertRecordOverflow))
 	}
 
@@ -870,6 +870,10 @@ func (c *Conn) readRecordOrCCS(expectChangeCipherSpec bool) error {
 			return c.retryReadRecord(expectChangeCipherSpec)
 		}
 		return c.in.setErrorLocked(c.sendAlert(alertUnexpectedMessage))
+	}
+
+	if len(data) > maxPlaintext {
+		return c.in.setErrorLocked(c.sendAlert(alertRecordOverflow))
 	}
 
 	if (typ == recordTypeApplicationData || (typ == recordTypeHandshake && !handshakeComplete)) && len(data) > 0 {

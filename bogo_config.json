@@ -213,7 +213,8 @@
         "VersionTolerance-TLS13": "[ETLS] We enforced RFC 9846 legacy_version checking in TLS 1.3.",
         "PointFormat-Server-MissingUncompressed": "[ETLS] We silently downgraded to RSA/DHE cipher suites when the client offered the unsupported point format in TLS 1.2.",
         "NoSupportedCurves": "[ETLS] We choose a server preferred curve when the client offered no supported curves in TLS 1.2. See RFC 8422 section 5.1.1 for details.",
-        "SkipEarlyData-TooMuchData-TLS13": "[ETLS] The ciphertext is much larger than the plaintext, data MAY fragmented to multiple records, so we don't check early data size in TLS 1.3 if rejected."
+        "SkipEarlyData-TooMuchData-TLS13": "[ETLS] The ciphertext is much larger than the plaintext, data MAY fragmented to multiple records, so we don't check early data size in TLS 1.3 if rejected.",
+        "SkipEarlyData-HRR-TooMuchData-TLS13": "[ETLS] The ciphertext is much larger than the plaintext, data MAY fragmented to multiple records, so we don't check early data size in TLS 1.3 if rejected."
     },
     "ErrorMap": {
         ":ECH_REJECTED:": ["tls: server rejected ECH"]
