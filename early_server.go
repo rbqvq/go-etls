@@ -17,7 +17,8 @@ import "bytes"
 // client sent valid 0-RTT data. In any other case it's equivalent to
 // calling Handshake.
 func (c *Conn) ConfirmHandshake() error {
-	if err := c.Handshake(); err != nil {
+	var err error
+	if err = c.Handshake(); err != nil {
 		return err
 	}
 
@@ -38,23 +39,26 @@ func (c *Conn) ConfirmHandshake() error {
 			c.input.WriteTo(input)
 		}
 
+		if err != nil {
+			goto done
+		}
+
 		for c.hand.Len() > 0 {
-			if err := c.handlePostHandshakeMessage(); err != nil {
-				return err
+			if err = c.handlePostHandshakeMessage(); err != nil {
+				goto done
 			}
 		}
 
 		if c.isHandshakeComplete.Load() {
-			break
+			goto done
 		}
 
-		if err := c.readRecord(); err != nil {
-			return err
-		}
+		err = c.readRecord()
 	}
 
+done:
 	c.input.Reset(input.Bytes())
-	return nil
+	return err
 }
 
 func (c *Conn) readingEarlyData() bool {
