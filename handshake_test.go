@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -65,6 +66,23 @@ func runTestAndUpdateIfNeeded(t *testing.T, name string, run func(t *testing.T, 
 	}
 }
 
+// binOpenSSL returns the path of the OpenSSL used to update the test data. If
+// there is no bundled one for the current platform, it's looked up in the PATH.
+func binOpenSSL() string {
+	if runtime.GOARCH != "amd64" {
+		return "openssl"
+	}
+
+	switch runtime.GOOS {
+	case "linux":
+		return filepath.Join("apps", "openssl", "openssl")
+	case "windows":
+		return filepath.Join("apps", "openssl", "openssl.exe")
+	default:
+		return "openssl"
+	}
+}
+
 // checkOpenSSLVersion ensures that the version of OpenSSL looks reasonable
 // before updating the test data.
 func checkOpenSSLVersion() error {
@@ -72,7 +90,7 @@ func checkOpenSSLVersion() error {
 		return nil
 	}
 
-	openssl := exec.Command("openssl", "version")
+	openssl := exec.Command(binOpenSSL(), "version")
 	output, err := openssl.CombinedOutput()
 	if err != nil {
 		return err
@@ -443,13 +461,13 @@ func runMain(m *testing.M) int {
 
 	rootCAPath := tempFile(testRootCertPEM)
 	defer os.Remove(rootCAPath)
-	defaultClientCommand = []string{"openssl", "s_client", "-no_ticket",
+	defaultClientCommand = []string{binOpenSSL(), "s_client", "-no_ticket",
 		"-verify", "1", "-verify_return_error", "-CAfile", rootCAPath,
 		"-servername", "test.golang.example", "-attime", fmt.Sprint(testTime().Unix())}
 
 	clientRootCAPath := tempFile(testClientRootCertPEM)
 	defer os.Remove(clientRootCAPath)
-	serverCommand = []string{"openssl", "s_server", "-no_ticket", "-num_tickets", "0",
+	serverCommand = []string{binOpenSSL(), "s_server", "-no_ticket", "-num_tickets", "0",
 		"-naccept", "1", "-verify_return_error", "-verifyCAfile", clientRootCAPath,
 		"-attime", fmt.Sprint(testTime().Unix())}
 

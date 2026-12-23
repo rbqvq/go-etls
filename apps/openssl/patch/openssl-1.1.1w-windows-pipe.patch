@@ -1,0 +1,31 @@
+--- a/apps/apps.c
++++ b/apps/apps.c
+@@ -2533,8 +2533,12 @@
+ 
+ BIO *dup_bio_err(int format)
+ {
+-    BIO *b = BIO_new_fp(stderr,
+-                        BIO_NOCLOSE | (istext(format) ? BIO_FP_TEXT : 0));
++    BIO *b = BIO_new_fp(stderr, BIO_NOCLOSE);
++
++#if defined(OPENSSL_SYS_WINDOWS)
++    /* stderr is buffered if it's redirected */
++    setvbuf(stderr, NULL, _IONBF, 0);
++#endif
+ #ifdef OPENSSL_SYS_VMS
+     if (istext(format))
+         b = BIO_push(BIO_new(BIO_f_linebuffer()), b);
+@@ -2749,6 +2753,13 @@
+ 
+     peeked = PeekConsoleInput(inhand, &inputrec, insize, &events);
+     if (!peeked) {
++        DWORD avail = 0;
++
++        /* Don't block on an empty pipe, the socket must be served as well */
++        if (GetFileType(inhand) == FILE_TYPE_PIPE
++            && PeekNamedPipe(inhand, NULL, 0, NULL, &avail, NULL)
++            && avail == 0)
++            return 0;
+         /* Probably redirected input? _kbhit() does not work in this case */
+         if (!feof(stdin)) {
+             return 1;
